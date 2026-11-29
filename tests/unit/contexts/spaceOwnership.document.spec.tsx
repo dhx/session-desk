@@ -2,11 +2,7 @@ import { act } from '@testing-library/react'
 import type { Node } from '@xyflow/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TERMINAL_LAYOUT_SYNC_EVENT } from '../../../src/contexts/workspace/presentation/renderer/components/terminalNode/constants'
-import {
-  commitCanvasDocument,
-  readWorkspaceDocument,
-  replaceWorkspaceNodes,
-} from '../../../src/contexts/workspace/presentation/renderer/store/workspaceDocumentCommands'
+import { readWorkspaceDocument } from '../../../src/contexts/workspace/presentation/renderer/store/workspaceDocumentCommands'
 import type {
   TerminalNodeData,
   WorkspaceSpaceState,
@@ -22,6 +18,7 @@ import { releaseSession } from '../../support/changePathCallbacks'
 import { renderSpaceOwnershipInDocument } from '../../support/spaceOwnershipHarness'
 import { pixelNode } from './workspacePixelLayer.fixtures'
 import { replaceSpacesInStore } from '../../support/workspaceCanvasStoreHarness'
+import { setDocumentNodes } from '../../support/documentNodes'
 
 // The drop and the warning of a node drag read the committed document when they run, write the
 // nodes and the Spaces of a drop in one store update, and flush once, after the last synchronous
@@ -111,7 +108,7 @@ function releaseAt(
   position: { x: number; y: number },
 ) {
   act(() => {
-    replaceWorkspaceNodes(
+    setDocumentNodes(
       harness.workspaceId,
       harness
         .readStoreDocument()
@@ -219,6 +216,26 @@ describe('a node drop into a Space', () => {
     expect(harness.flush).toHaveBeenCalledTimes(1)
   })
 
+  // The flush ends the drop, explicitly, whatever its last write did: here the directory write finds
+  // the expected directory already right and changes nothing, and the one flush follows the
+  // drop's own write.
+  it('flushes once, after the drop write, when the directory write that follows changes nothing', () => {
+    const { harness, view } = setup(
+      [terminal('n1', 50, 60, { execution: REPO, expected: REPO })],
+      [spaceA(), spaceC(REPO)],
+    )
+    const notificationsAtFlush: number[] = []
+    harness.flush.mockImplementation(() => {
+      notificationsAtFlush.push(harness.notifications.mock.calls.length)
+    })
+
+    dropN1IntoC(view, harness)
+
+    expect(harness.notifications).toHaveBeenCalledTimes(1)
+    expect(harness.flush).toHaveBeenCalledTimes(1)
+    expect(notificationsAtFlush).toEqual([1])
+  })
+
   it('asks the terminals to sync their layout for the drop and not for the directory write', () => {
     const { harness, view } = setup(
       [terminal('n1', 50, 60, { execution: REPO, expected: OTHER })],
@@ -277,15 +294,18 @@ describe('a node drop into a Space', () => {
     expect(harness.flush).toHaveBeenCalledTimes(1)
   })
 
-  it('applies the node changes to the nodes of the write, which carry the canvas fields', () => {
+  it('applies the node changes to the committed nodes and stores no canvas-only field', () => {
     const { harness, view } = setup([note('n1', 50, 60)])
     // `selected` exists only in the canvas view; the store's node does not hold it.
     act(() => view.result.current.selection.setNodeIds(['n1']))
-    expect(harness.readStoreDocument().nodes[0].selected).toBeFalsy()
+    expect(harness.readStoreDocument().nodes[0].selected).toBeUndefined()
 
     dropN1IntoC(view, harness)
 
-    expect(harness.readStoreDocument().nodes[0].selected).toBe(true)
+    const [stored] = harness.readStoreDocument().nodes
+    expect(stored.selected).toBeUndefined()
+    expect(stored.dragHandle).toBeUndefined()
+    expect(stored.dragging).toBeUndefined()
   })
 })
 
@@ -585,7 +605,7 @@ describe('the reads of a node drop', () => {
 
     // The Space and its member moved 100 to the right while the other node was dragged.
     act(() => {
-      replaceWorkspaceNodes(
+      setDocumentNodes(
         harness.workspaceId,
         harness
           .readStoreDocument()
@@ -614,7 +634,7 @@ describe('the reads of a node drop', () => {
         if (asked !== 3) {
           return
         }
-        replaceWorkspaceNodes(harness.workspaceId, [...harness.readStoreDocument().nodes, lateNode])
+        setDocumentNodes(harness.workspaceId, [...harness.readStoreDocument().nodes, lateNode])
         replaceSpacesInStore(harness.workspaceId, [
           ...harness.readStoreDocument().spaces,
           lateSpace,
@@ -857,7 +877,6 @@ describe('the workspace of a node drop', () => {
             clearDragStartSpaceSelection: () => undefined,
           },
           exclusiveNodeDragAnchorIdRef: { current: null },
-          updateCanvasDocument: vi.fn(),
           hideWorktreeMismatchDropWarning: false,
         })
       },
@@ -919,15 +938,6 @@ describe('the workspace of a node drop', () => {
             clearDragStartSpaceSelection: () => undefined,
           },
           exclusiveNodeDragAnchorIdRef: { current: null },
-          updateCanvasDocument: (recipe, options) =>
-            commitCanvasDocument(
-              workspaceId,
-              document => ({
-                ...document,
-                ...recipe({ nodes: document.nodes, spaces: document.spaces }),
-              }),
-              options,
-            ),
           onShowMessage,
           hideWorktreeMismatchDropWarning: true,
         })
@@ -940,7 +950,7 @@ describe('the workspace of a node drop', () => {
     const handlers = view.result.current
     act(() => handlers.handleNodeDragStart({ ...keepSelection }, task, [task]))
     act(() => {
-      replaceWorkspaceNodes('workspace-b', [{ ...task, position: NODE_IN_C }])
+      setDocumentNodes('workspace-b', [{ ...task, position: NODE_IN_C }])
     })
     const dropped = readWorkspaceDocument('workspace-b')!.nodes[0]
 

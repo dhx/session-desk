@@ -256,8 +256,22 @@ export async function filterGrantListResult(
   return value
 }
 
+/** Whether a session grant may watch this terminal session: only one of its own workspace. */
+export async function grantMayWatchSession(
+  grant: SessionGrant,
+  sessionId: string,
+  deps: WorkspaceScopeDeps,
+): Promise<boolean> {
+  if (sessionId === grant.sessionId) {
+    return true
+  }
+  return sessionOwner(await readOwnerIndex(deps), deps, sessionId) === grant.projectId
+}
+
 export function createSessionGrantWorkspaceScope(deps: WorkspaceScopeDeps) {
   return {
+    mayWatchSession: (grant: SessionGrant, sessionId: string) =>
+      grantMayWatchSession(grant, sessionId, deps),
     async scopeRequest(grant: SessionGrant, operationId: string, payload: unknown) {
       await assertGrantRequestInWorkspace(grant, payload, deps)
       const narrowed = narrowLocators(grant, payload)

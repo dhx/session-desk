@@ -63,6 +63,14 @@ export interface PtyStreamService {
 }
 
 export function createPtyStreamService(options: {
+  /**
+   * Session Desk: whether a session grant (an agent terminal) may watch a terminal session. Only
+   * sessions of its own workspace (sessionGrantWorkspaceScope.ts); without it, none but its own.
+   */
+  grantMayWatchSession?: (
+    grant: import('../http/sessionGrantRegistry').SessionGrant,
+    sessionId: string,
+  ) => Promise<boolean>
   token: string
   agentRuns?: AgentRunStateRuntime
   sessionGrants?: SessionGrantRegistry
@@ -224,6 +232,7 @@ export function createPtyStreamService(options: {
       closeWithError(ws, 'protocol.missing_hello', 'Missing hello message.')
     }, 2_000)
 
+    let grantQueue: Promise<void> = Promise.resolve()
     ws.on('message', raw => {
       if (ingressFrozen) {
         return
@@ -310,7 +319,12 @@ export function createPtyStreamService(options: {
         }
 
         if (message.agentRunEvents === 1) {
-          subscribeAgentRuntimeSocket(hub.agentRuns.registry, ws, message.agentRunCursor)
+          subscribeAgentRuntimeSocket(
+            hub.agentRuns.registry,
+            ws,
+            message.agentRunCursor,
+            state.auth.kind === 'session-grant' ? { projectId: state.auth.grant.projectId } : {},
+          )
         }
         return
       }
@@ -331,11 +345,29 @@ export function createPtyStreamService(options: {
           return
         }
 
-        hub.attach({
-          clientId: state.clientId,
-          sessionId,
-          afterSeq: normalizeAfterSeq(message.afterSeq),
-          role: state.auth.kind === 'session-grant' ? 'viewer' : normalizeRole(message.role),
+        const attach = () =>
+          hub.attach({
+            clientId: state.clientId,
+            sessionId,
+            afterSeq: normalizeAfterSeq(message.afterSeq),
+            role: state.auth.kind === 'session-grant' ? 'viewer' : normalizeRole(message.role),
+          })
+        if (state.auth.kind !== 'session-grant') {
+          attach()
+          return
+        }
+        // Session Desk: an agent terminal watches only terminals of its own workspace. The check
+        // reads saved state, so a grant's attach and detach messages are handled in order.
+        const grant = state.auth.grant
+        grantQueue = grantQueue.then(async () => {
+          const allowed =
+            sessionId === grant.sessionId ||
+            ((await options.grantMayWatchSession?.(grant, sessionId).catch(() => false)) ?? false)
+          if (!allowed) {
+            closeWithError(ws, 'common.forbidden', 'This terminal belongs to another workspace.')
+            return
+          }
+          attach()
         })
         return
       }
@@ -347,6 +379,10 @@ export function createPtyStreamService(options: {
           return
         }
 
+        if (state.auth.kind === 'session-grant') {
+          grantQueue = grantQueue.then(() => hub.detach(state.clientId, sessionId))
+          return
+        }
         hub.detach(state.clientId, sessionId)
         return
       }

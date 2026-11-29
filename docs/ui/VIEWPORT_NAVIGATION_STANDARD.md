@@ -88,10 +88,10 @@
 | 状态 | Owner | 写入入口 | 重启来源 |
 | --- | --- | --- | --- |
 | 效果偏好 | settings domain 定义，AppStore 持有 Renderer 设置投影 | 现有设置 updater、归一化与持久化链路 | 已保存的 settings |
-| 当前位置与动画 | React Flow / D3 | 共用导航 helper、Space 定位与用户手势 | 现有 workspace view state |
+| 当前位置与动画 | React Flow / D3 | 共用导航 helper、Space 定位与用户手势 | 已提交的 workspace 视口（画布的视口提交，静止 220 ms 后写入） |
 | 导航请求 | 现有节点/Space 导航 owner | 点击、侧栏与快捷键 | 不恢复未完成动画 |
 
-路由：用户入口 → 现有目标计算 → 共用动画策略 → React Flow → move-end → 现有视口保存。
+路由：用户入口 → 现有目标计算 → 共用动画策略 → React Flow → 静止 220 ms → 画布的视口提交（绑定其 workspace）。
 只把策略收口，不创建另一套逐帧状态或动画引擎，不在主进程执行动画。
 
 不变量：
@@ -102,8 +102,13 @@
    不结束，必要清理不得依赖它完成。
 
 初始化恢复以 React Flow 的 `viewportInitialized` 为准，在 layout 阶段完成；不能通过延迟一帧
-恢复旧位置，否则可能覆盖更新的节点定位。新建节点的定位意图在视口就绪前保留，就绪后在
-恢复完成的 effect 阶段消费；连续创建只保留最新定位。
+恢复旧位置，否则可能覆盖更新的节点定位。入口是一个 layout effect，依赖绑定当前 workspace 的
+文档读取器与 `viewportInitialized`，所以每进入一个 workspace（首次挂载或切换）恰好运行一次；它在
+运行时读取待处理的聚焦请求和 `readDocument().viewport`：目标存在的请求取代恢复，否则以
+`duration: 0` 应用已提交的视口。没有 ref 记录“已恢复哪个 workspace”，画布也不接收 `viewport`
+属性（`defaultViewport` 在视图挂载时从文档读取一次），所以一次视口提交既不会再次放置相机，也不会
+渲染画布。新建节点的定位意图在视口就绪前保留，就绪后在恢复完成的 effect 阶段消费；连续创建只保留
+最新定位。
 
 验证：归一化、策略与初始化顺序用 unit 覆盖；Electron E2E 安装 Playwright Clock 后重载页面，
 让 D3 和 rAF 使用同一可控时钟，检查两种效果落点误差 ≤1px、平移倍率边界、双向导航、

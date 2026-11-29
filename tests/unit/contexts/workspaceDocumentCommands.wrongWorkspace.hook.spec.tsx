@@ -11,6 +11,7 @@ import { useAppStore } from '../../../src/app/renderer/shell/store/useAppStore'
 import { useWorkspaceCanvasNodesStore } from '../../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useNodesStore'
 import type { WorkspaceState } from '../../../src/contexts/workspace/presentation/renderer/types'
 import { pixelNode } from './workspacePixelLayer.fixtures'
+import { readDefaultAgentSettings } from '../../support/agentSettingsReader'
 
 function workspace(id: string, title: string): WorkspaceState {
   return {
@@ -42,6 +43,7 @@ function renderCanvasNodesStore(initialWorkspaceId: string) {
         nodes,
         standardWindowSizeBucket: 'regular',
         browserDefaultMode: 'iframe',
+        readAgentSettings: readDefaultAgentSettings,
       })
       // The canvas store of the render: its selection and its live nodes are the canvas of that
       // workspace, as during a gesture in it.
@@ -127,7 +129,7 @@ describe('workspace document commands: a late canvas write lands in the workspac
 
     const nodeInA = useAppStore.getState().workspaces[0].nodes[0]
     expect(nodeInA.data.title).toBe('Renamed late')
-    expect(nodeInA.selected).toBe(false)
+    expect(nodeInA.selected).toBeUndefined()
     expect(nodeInA.position).toBe(nodeInABefore.position)
   })
 })

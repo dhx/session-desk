@@ -6,13 +6,13 @@ import { DEFAULT_AGENT_SETTINGS } from '../../../src/contexts/settings/domain/ag
 import type {
   TerminalNodeData,
   WorkspaceSpaceState,
-  WorkspaceViewport,
 } from '../../../src/contexts/workspace/presentation/renderer/types'
 import { WorkspaceCanvas } from '../../../src/contexts/workspace/presentation/renderer/components/WorkspaceCanvas'
 import {
   seedWorkspaceCanvasStore,
   useWorkspaceCanvasStoreNodes,
 } from '../../support/workspaceCanvasStoreHarness'
+import { agentSettingsProps } from '../../support/agentSettingsReader'
 
 vi.mock('@xyflow/react', () => {
   let currentNodes: Array<{ id: string; type: string; data: unknown }> = []
@@ -226,7 +226,6 @@ describe('WorkspaceCanvas agent session actions', () => {
       },
     })
 
-    const viewport: WorkspaceViewport = { x: 0, y: 0, zoom: 1 }
     const spaces: WorkspaceSpaceState[] = []
 
     seedWorkspaceCanvasStore({ nodes: createInitialNodes() })
@@ -259,11 +258,9 @@ describe('WorkspaceCanvas agent session actions', () => {
             spaces={spaces}
             activeSpaceId={null}
             onActiveSpaceChange={() => undefined}
-            viewport={viewport}
             isMinimapVisible={false}
-            onViewportChange={() => undefined}
             onMinimapVisibilityChange={() => undefined}
-            agentSettings={DEFAULT_AGENT_SETTINGS}
+            {...agentSettingsProps(DEFAULT_AGENT_SETTINGS)}
           />
         </>
       )
@@ -321,7 +318,6 @@ describe('WorkspaceCanvas agent session actions', () => {
       },
     })
 
-    const viewport: WorkspaceViewport = { x: 0, y: 0, zoom: 1 }
     const spaces: WorkspaceSpaceState[] = []
     let latestNodes = createInitialNodes()
 
@@ -340,11 +336,9 @@ describe('WorkspaceCanvas agent session actions', () => {
           spaces={spaces}
           activeSpaceId={null}
           onActiveSpaceChange={() => undefined}
-          viewport={viewport}
           isMinimapVisible={false}
-          onViewportChange={() => undefined}
           onMinimapVisibilityChange={() => undefined}
-          agentSettings={DEFAULT_AGENT_SETTINGS}
+          {...agentSettingsProps(DEFAULT_AGENT_SETTINGS)}
         />
       )
     }

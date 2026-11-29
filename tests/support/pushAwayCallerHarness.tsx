@@ -3,11 +3,9 @@ import { ReactFlowProvider, type Node } from '@xyflow/react'
 import React, { type ReactElement } from 'react'
 import { expect, type Mock } from 'vitest'
 import { useAppStore } from '../../src/app/renderer/shell/store/useAppStore'
+import type { CanvasNodeWriter } from '../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useCanvasNodeWriter'
 import { useWorkspaceCanvasNodesStore } from '../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useNodesStore'
-import {
-  readWorkspaceDocument,
-  replaceWorkspaceNodes,
-} from '../../src/contexts/workspace/presentation/renderer/store/workspaceDocumentCommands'
+import { readWorkspaceDocument } from '../../src/contexts/workspace/presentation/renderer/store/workspaceDocumentCommands'
 import type { WorkspaceDocument } from '../../src/contexts/workspace/presentation/renderer/store/workspaceDocument'
 import { useCanvasUiCommands } from '../../src/contexts/workspace/presentation/renderer/store/canvasStoreContext'
 import type {
@@ -17,6 +15,8 @@ import type {
 import { createCanvasDocumentHarness, renderInCanvasDocument } from './canvasDocumentHarness'
 import { CanvasStoreTestProvider } from './canvasStoreTestHarness'
 import { useWorkspaceCanvasStoreNodes } from './workspaceCanvasStoreHarness'
+import { setDocumentNodes } from './documentNodes'
+import { readDefaultAgentSettings } from './agentSettingsReader'
 
 // Shared by the specs that check what the callers of the push-away hand it (#702, PR 6). The spec
 // that uses it mocks the push-away and the canvas store's stable hooks itself: module mocks do not
@@ -57,19 +57,8 @@ export function writeCreatedNode(workspaceId: string, node: Node<TerminalNodeDat
   if (!document) {
     throw new Error(`workspace ${workspaceId} is not in the store`)
   }
-  replaceWorkspaceNodes(workspaceId, [...document.nodes.filter(item => item.id !== node.id), node])
+  setDocumentNodes(workspaceId, [...document.nodes.filter(item => item.id !== node.id), node])
   return node
-}
-
-/** The node writer of the specs: it writes the document of the workspace shown, as the store's does. */
-export function writeShownNodes(
-  updater: (nodes: Node<TerminalNodeData>[]) => Node<TerminalNodeData>[],
-) {
-  const document = readWorkspaceDocument(shownWorkspaceId)
-  if (!document) {
-    throw new Error(`workspace ${shownWorkspaceId} is not in the store`)
-  }
-  replaceWorkspaceNodes(shownWorkspaceId, updater(document.nodes))
 }
 
 /**
@@ -124,8 +113,6 @@ export function lastCall(mock: unknown): unknown[] {
   return calls[calls.length - 1] ?? []
 }
 
-export type Updater = ReturnType<typeof useWorkspaceCanvasNodesStore>['updateCanvasDocument']
-
 export function useShownNodeStore(shown: string) {
   const nodes = useWorkspaceCanvasStoreNodes(shown)
   return useWorkspaceCanvasNodesStore({
@@ -134,21 +121,21 @@ export function useShownNodeStore(shown: string) {
     nodes,
     standardWindowSizeBucket: 'regular',
     browserDefaultMode: 'iframe',
+    readAgentSettings: readDefaultAgentSettings,
   })
 }
 
 /**
- * `renderHook` under the canvas store provider of the workspace shown. `useHook` gets the document
- * writer of the node store of that render, as the canvas hands it to its hooks; `switchTo` shows
- * another workspace and renders again.
+ * `renderHook` under the canvas store provider of the workspace shown. The hook under test takes the
+ * writer of its render from context; `switchTo` shows another workspace and renders again.
  */
-export function renderCaller<Result>(useHook: (updateCanvasDocument: Updater) => Result) {
+export function renderCaller<Result>(useHook: () => Result) {
   let shown = 'workspace-a'
   shownWorkspaceId = shown
   const view = renderInCanvasDocument(
     () => {
-      const store = useShownNodeStore(shown)
-      return { ui: useCanvasUiCommands(), hook: useHook(store.updateCanvasDocument) }
+      useShownNodeStore(shown)
+      return { ui: useCanvasUiCommands(), hook: useHook() }
     },
     { workspaceId: () => shown },
   )
@@ -167,15 +154,11 @@ export function renderCaller<Result>(useHook: (updateCanvasDocument: Updater) =>
 type NodeStore = ReturnType<typeof useShownNodeStore>
 
 /**
- * Like `renderCaller`, for a component under test: `element` builds it from the writer of the node
- * store of the shown workspace, and calls `capture` with what the test then invokes.
+ * Like `renderCaller`, for a component under test: `element` builds it from the node store of the
+ * shown workspace, and calls `capture` with what the test then invokes.
  */
 function renderElementCaller<Result>(
-  element: (
-    updateCanvasDocument: Updater,
-    store: NodeStore,
-    capture: (value: Result) => void,
-  ) => ReactElement,
+  element: (store: NodeStore, capture: (value: Result) => void) => ReactElement,
 ) {
   let shown = 'workspace-a'
   shownWorkspaceId = shown
@@ -185,7 +168,7 @@ function renderElementCaller<Result>(
   function Harness(): ReactElement {
     const store = useShownNodeStore(shown)
     const ui = useCanvasUiCommands()
-    return element(store.updateCanvasDocument, store, hook => {
+    return element(store, hook => {
       result.current = { hook, ui }
     })
   }
@@ -246,7 +229,7 @@ export async function expectsWriterOfTheRender<Result>({
   flush,
   assign,
 }: {
-  useHook?: (updateCanvasDocument: Updater) => Result
+  useHook?: () => Result
   /** A component under test instead of a hook. */
   element?: Parameters<typeof renderElementCaller<Result>>[0]
   /** The nodes and Spaces both workspaces start with: the target Space unless told otherwise. */
@@ -279,7 +262,9 @@ export async function expectsWriterOfTheRender<Result>({
     for (const channel of absent) {
       expect(Object.keys(args!)).not.toContain(channel)
     }
-    const writer = args!.updateCanvasDocument as Updater | undefined
+    const writer = args!.updateCanvasDocument as
+      | CanvasNodeWriter['updateCanvasDocument']
+      | undefined
     expect(writer).toEqual(expect.any(Function))
     act(() => {
       writer!(({ nodes, spaces }) => ({ nodes, spaces: [...spaces, mark(id)] }))

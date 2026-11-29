@@ -7,14 +7,18 @@ import type { AgentSessionSummary } from '../../../src/shared/contracts/dto'
 import type {
   TerminalNodeData,
   WorkspaceSpaceState,
-  WorkspaceViewport,
 } from '../../../src/contexts/workspace/presentation/renderer/types'
-import { registerWorkspaceDocumentPersistFlush } from '../../../src/contexts/workspace/presentation/renderer/store/workspaceDocumentCommands'
+import {
+  readWorkspaceDocument,
+  registerWorkspaceDocumentPersistFlush,
+} from '../../../src/contexts/workspace/presentation/renderer/store/workspaceDocumentCommands'
 import { WorkspaceCanvas } from '../../../src/contexts/workspace/presentation/renderer/components/WorkspaceCanvas'
 import {
   seedWorkspaceCanvasStore,
   useWorkspaceCanvasStoreNodes,
 } from '../../support/workspaceCanvasStoreHarness'
+import { setDocumentNodes } from '../../support/documentNodes'
+import { agentSettingsProps } from '../../support/agentSettingsReader'
 
 const SWITCH_SUMMARY: AgentSessionSummary = {
   sessionId: 'resume-target',
@@ -243,7 +247,6 @@ describe('WorkspaceCanvas agent session switch', () => {
       },
     })
 
-    const viewport: WorkspaceViewport = { x: 0, y: 0, zoom: 1 }
     const spaces: WorkspaceSpaceState[] = []
     let latestNodes = createInitialNodes()
 
@@ -262,11 +265,9 @@ describe('WorkspaceCanvas agent session switch', () => {
           spaces={spaces}
           activeSpaceId={null}
           onActiveSpaceChange={() => undefined}
-          viewport={viewport}
           isMinimapVisible={false}
-          onViewportChange={() => undefined}
           onMinimapVisibilityChange={() => undefined}
-          agentSettings={DEFAULT_AGENT_SETTINGS}
+          {...agentSettingsProps(DEFAULT_AGENT_SETTINGS)}
         />
       )
     }
@@ -308,6 +309,72 @@ describe('WorkspaceCanvas agent session switch', () => {
     })
   })
 
+  // The switch flushes once, at its end, explicitly: the write that records the old session on its
+  // task changes nothing when the task was deleted during the relaunch, and the switch itself,
+  // written by the relaunch, still has to persist.
+  it('flushes once, after the switch is written, when the task node was deleted during the relaunch', async () => {
+    const flushedWith: Array<string | null | undefined> = []
+    onTestFinished(
+      registerWorkspaceDocumentPersistFlush(() => {
+        const agent = readWorkspaceDocument('workspace-1')?.nodes.find(
+          node => node.id === 'agent-1',
+        )
+        flushedWith.push(agent?.data.agent?.resumeSessionId)
+      }),
+    )
+    const launch = vi.fn(async () => {
+      const document = readWorkspaceDocument('workspace-1')!
+      setDocumentNodes(
+        'workspace-1',
+        document.nodes.filter(node => node.id !== 'task-1'),
+      )
+      return createLaunchResult('session-switched', 'resume-target')
+    })
+    Object.defineProperty(window, 'opencoveApi', {
+      configurable: true,
+      writable: true,
+      value: {
+        pty: {
+          kill: vi.fn(async () => undefined),
+          onExit: vi.fn(() => () => undefined),
+          spawn: vi.fn(async () => ({ sessionId: 'spawned' })),
+        },
+        workspace: { ensureDirectory: vi.fn(async () => undefined) },
+        agent: {
+          launch,
+          listSessions: vi.fn(async () => ({ provider: 'codex', cwd: '/tmp/repo', sessions: [] })),
+        },
+      },
+    })
+    seedWorkspaceCanvasStore({ nodes: createInitialNodes() })
+
+    function Harness() {
+      const nodes = useWorkspaceCanvasStoreNodes()
+      return (
+        <WorkspaceCanvas
+          workspaceId="workspace-1"
+          workspacePath="/tmp/repo"
+          worktreesRoot=""
+          nodes={nodes}
+          spaces={[]}
+          activeSpaceId={null}
+          onActiveSpaceChange={() => undefined}
+          isMinimapVisible={false}
+          onMinimapVisibilityChange={() => undefined}
+          {...agentSettingsProps(DEFAULT_AGENT_SETTINGS)}
+        />
+      )
+    }
+
+    render(<Harness />)
+    fireEvent.click(screen.getByTestId('agent-switch'))
+
+    await waitFor(() => expect(flushedWith).toEqual(['resume-target']))
+    expect(readWorkspaceDocument('workspace-1')?.nodes.some(node => node.id === 'task-1')).toBe(
+      false,
+    )
+  })
+
   it('preserves the current binding when switch relaunch fails', async () => {
     const kill = vi.fn(async () => undefined)
     const launch = vi.fn(async () => {
@@ -340,7 +407,6 @@ describe('WorkspaceCanvas agent session switch', () => {
       },
     })
 
-    const viewport: WorkspaceViewport = { x: 0, y: 0, zoom: 1 }
     const spaces: WorkspaceSpaceState[] = []
     let latestNodes = createInitialNodes()
 
@@ -359,11 +425,9 @@ describe('WorkspaceCanvas agent session switch', () => {
           spaces={spaces}
           activeSpaceId={null}
           onActiveSpaceChange={() => undefined}
-          viewport={viewport}
           isMinimapVisible={false}
-          onViewportChange={() => undefined}
           onMinimapVisibilityChange={() => undefined}
-          agentSettings={DEFAULT_AGENT_SETTINGS}
+          {...agentSettingsProps(DEFAULT_AGENT_SETTINGS)}
         />
       )
     }

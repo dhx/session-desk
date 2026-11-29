@@ -32,28 +32,84 @@ function propsOf(component: string): string {
   return source.slice(start, source.indexOf('\n    >', start))
 }
 
-describe('Inner hands the document writer of its node store to the hooks that need it', () => {
-  it('passes the writer to the shortcut actions', () => {
-    expect(callOf('useWorkspaceCanvasShortcutActions')).toMatch(
-      /\bupdateCanvasDocument:\s*nodeStore\.updateCanvasDocument\b/,
+describe('Inner hands the document writer of its context to the hooks that need it', () => {
+  // S7 (PR 8 and 9, Decision 8): the node store returns no writer and no hook takes one as a
+  // parameter. Inner neither holds nor passes a writer: every hook takes it from context.
+  it('holds no writer and takes none from the node store', () => {
+    expect(source).not.toMatch(/\buseCanvasNodeWriter\b/)
+    expect(source).not.toMatch(/\b(updateCanvasDocument|setNodes|upsertNode)\b/)
+  })
+
+  it('hands the explorer and the Providers no writer', () => {
+    expect(callOf('useCanvasSpaceExplorer')).not.toMatch(/\b(setNodes|updateCanvasDocument)\b/)
+    expect(propsOf('WorkspaceCanvasProviders')).not.toMatch(/\b(setNodes|updateCanvasDocument)\b/)
+  })
+
+  it('passes the shortcut actions no writer', () => {
+    expect(callOf('useWorkspaceCanvasShortcutActions')).not.toMatch(/\bupdateCanvasDocument\b/)
+  })
+
+  // The collapse actions write the nodes and the Spaces in one update and read the document
+  // themselves (#702, PR 9).
+  it('passes useCanvasCollapse no writer and none of the retired channels', () => {
+    const call = callOf('useCanvasCollapse')
+    expect(call).not.toMatch(
+      /\b(updateCanvasDocument|nodesRef|spacesRef|setNodes|onSpacesChange|onRequestPersistFlush)\b/,
     )
   })
 
-  // The collapse actions and the menu actions (arrange, note to task) write the nodes and the
-  // Spaces in one update and read the document themselves (#702, PR 9).
-  it.each(['useCanvasCollapse', 'useWorkspaceCanvasMenuActions'])(
-    'passes the writer to %s and none of the retired channels',
-    name => {
-      const call = callOf(name)
-      expect(call).toMatch(/\bupdateCanvasDocument:\s*nodeStore\.updateCanvasDocument\b/)
-      expect(call).not.toMatch(
-        /\b(nodesRef|spacesRef|setNodes|onSpacesChange|onRequestPersistFlush)\b/,
-      )
-    },
-  )
+  // The menu actions (arrange, note to task) get the writer from the context and the settings
+  // through the reader, so Inner passes neither (S7, PR 4).
+  it('passes the menu actions the settings reader and no writer, setting or retired channel', () => {
+    const call = callOf('useWorkspaceCanvasMenuActions')
+    expect(call).toMatch(/\breadAgentSettings\b/)
+    expect(call).not.toMatch(
+      /\b(updateCanvasDocument|standardWindowSizeBucket|focusNodeTargetZoom|nodesRef|spacesRef|setNodes|onSpacesChange|onRequestPersistFlush)\b/,
+    )
+  })
+
+  // The agent support reads the launch settings through the reader when a launch starts, and the
+  // writer from the context (S7, PR 5). Inner hands it the reader and the terminal calibration,
+  // and no writer, no settings object and no geometry computed at render. The runtime integrations
+  // get no action ref, no message callback and no writer.
+  it('passes the agent support the settings reader and the calibration, and no writer or setting', () => {
+    const call = callOf('useWorkspaceCanvasAgentSupport')
+    expect(call).toMatch(/\breadAgentSettings\b/)
+    expect(call).toMatch(/\breadTerminalDisplayCalibration\b/)
+    expect(call).not.toMatch(
+      /\b(setNodes|agentSettings|standardWindowSizeBucket|terminalDisplayMetrics|terminalDisplayCalibration)\b/,
+    )
+  })
+
+  // The last message copy says what it did through the host's callback: without it, it is silent.
+  it('hands the last message copy the host message callback', () => {
+    expect(callOf('useWorkspaceCanvasAgentLastMessageCopy')).toMatch(/onShowMessage/)
+  })
+
+  it('passes the runtime integrations no action ref, message callback or writer', () => {
+    expect(callOf('useWorkspaceCanvasRuntimeIntegrations')).not.toMatch(
+      /\b(actionRefs|onShowMessage|setNodes)\b/,
+    )
+  })
+
+  // The task UI takes the writer from the context, and reads the settings and the calibration
+  // through their readers when an action starts (S7, PR 7): Inner hands it the two readers, and no
+  // writer, no settings object, no geometry computed at render and no action ref. The render
+  // values are the tag options of the editor's menu and the window size of a new task.
+  it('passes the task UI the readers, and no writer, setting, geometry or action ref', () => {
+    const call = callOf('useWorkspaceCanvasTaskUi')
+    expect(call).toMatch(/\breadAgentSettings\b/)
+    expect(call).toMatch(/\breadTerminalDisplayCalibration\b/)
+    const withoutRenderValues = call
+      .replace('agentTaskTagOptions: agentSettings.taskTagOptions', '')
+      .replace('standardWindowSizeBucket: agentSettings.standardWindowSizeBucket', '')
+    expect(withoutRenderValues).not.toMatch(
+      /\b(setNodes|updateCanvasDocument|agentSettings|terminalDisplayMetrics|actionRefs)\b/,
+    )
+  })
 
   // The agent support and the runtime integrations read the document through their own readers
-  // and flush through the document commands (#702, PR 10). Inner keeps `setNodes` for the writes.
+  // and flush through the document commands (#702, PR 10).
   it.each(['useWorkspaceCanvasAgentSupport', 'useWorkspaceCanvasRuntimeIntegrations'])(
     'passes none of the retired channels to %s',
     name => {
@@ -64,8 +120,7 @@ describe('Inner hands the document writer of its node store to the hooks that ne
   )
 
   // The task UI and the role UI read the document through their own readers and flush through the
-  // document commands or on their writes (#702, PR 11). Inner keeps `setNodes` for the writes, and
-  // no longer hands the role UI the canvas state it read the Spaces from.
+  // document commands or on their writes (#702, PR 11); Inner hands the role UI no canvas state.
   it.each(['useWorkspaceCanvasTaskUi', 'useWorkspaceCanvasRoleUi'])(
     'passes none of the retired channels to %s',
     name => {
@@ -97,14 +152,13 @@ describe('Inner hands the document writer of its node store to the hooks that ne
     )
   })
 
-  // The directory ops write nodes and Spaces in one update through the node store's writer, read
+  // The directory ops write nodes and Spaces in one update through the writer of its context, read
   // the document themselves and flush on their write (#702, PR 14); the node types read through
   // the reader of the canvas store provider, and the shortcut actions take no Spaces.
-  it('passes the directory ops the writer and none of the retired channels', () => {
+  it('passes the directory ops no writer and none of the retired channels', () => {
     const call = callOf('useWorkspaceCanvasSpaceDirectoryOps')
-    expect(call).toMatch(/\bupdateCanvasDocument:\s*nodeStore\.updateCanvasDocument\b/)
     expect(call).not.toMatch(
-      /\b(nodesRef|spacesRef|setNodes|onSpacesChange|onRequestPersistFlush)\b/,
+      /\b(updateCanvasDocument|nodesRef|spacesRef|setNodes|onSpacesChange|onRequestPersistFlush)\b/,
     )
   })
 

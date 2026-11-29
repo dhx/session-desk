@@ -96,10 +96,8 @@ export function mergeAgentLaunchEnvironment(options: {
   providerEnvironment: Readonly<NodeJS.ProcessEnv>
   requestedEnvironment?: NodeJS.ProcessEnv | null
   sessionEnvironment: NodeJS.ProcessEnv
-  testEnvironment?: NodeJS.ProcessEnv
 }): NodeJS.ProcessEnv {
   return {
-    ...(options.testEnvironment ?? {}),
     ...options.sessionEnvironment,
     ...(options.requestedEnvironment ?? {}),
     ...options.providerEnvironment,

@@ -5,13 +5,12 @@ import { useWorkspaceCanvasLifecycle } from '@contexts/workspace/presentation/re
 import { useWorkspaceCanvasNoteToTaskConversion } from '@contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useNoteToTaskConversion'
 import { useWorkspaceCanvasShortcutActions } from '@contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useCanvasShortcutActions'
 import { useWorkspaceCanvasCreateSpace } from '@contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useSpaces.createSpace'
-import { createCanvasInputModalityState } from '@contexts/workspace/presentation/renderer/utils/inputModality'
 import { DEFAULT_AGENT_SETTINGS } from '@contexts/settings/domain/agentSettings'
 import {
   useCanvasSelectionCommands,
   useReadCanvasSelection,
 } from '@contexts/workspace/presentation/renderer/store/canvasStoreContext'
-import { replaceWorkspaceNodes } from '@contexts/workspace/presentation/renderer/store/workspaceDocumentCommands'
+
 import type { TerminalNodeData } from '@contexts/workspace/presentation/renderer/types'
 import {
   createCanvasDocumentHarness,
@@ -24,6 +23,8 @@ import {
   createRowNodes,
   createSpace,
 } from '../../support/canvasSelectionFixtures'
+import { useAppStore } from '../../../src/app/renderer/shell/store/useAppStore'
+import { createAgentSettingsReader } from '../../support/agentSettingsReader'
 
 vi.mock('@app/renderer/i18n', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
@@ -47,27 +48,14 @@ afterEach(() => {
 describe('Delete key in useWorkspaceCanvasLifecycle', () => {
   function setup(nodeIds: string[]) {
     const requestNodeDelete = vi.fn()
-    const reactFlow = {
-      getViewport: () => ({ x: 0, y: 0, zoom: 1 }),
-    } as unknown as ReactFlowInstance<Node<TerminalNodeData>, Edge>
     const hook = renderHook(
       () => {
         useWorkspaceCanvasLifecycle({
           workspaceId: 'readers',
           selectionDraftRef: { current: null },
-          trackpadGestureLockRef: { current: null },
-          setIsCanvasWheelGestureCaptureActive: vi.fn(),
-          reactFlow,
-          viewport: { x: 0, y: 0, zoom: 1 },
-          viewportRef: { current: { x: 0, y: 0, zoom: 1 } },
-          canvasInputModeSetting: 'mouse',
-          inputModalityStateRef: { current: createCanvasInputModalityState('mouse') },
-          setDetectedCanvasInputMode: vi.fn(),
           isShiftPressedRef: { current: false },
           setIsShiftPressed: vi.fn(),
-          requestNodeDeleteRef: { current: requestNodeDelete },
-          focusNodeTargetZoom: 1,
-          isFocusNodeTargetZoomPreviewing: false,
+          requestNodeDelete,
         })
         return useSelectionProbe()
       },
@@ -108,14 +96,13 @@ describe('convertSelectedNoteToTask in useWorkspaceCanvasNoteToTaskConversion', 
       nodes: createRowNodes(['a', 'b']),
     })
     const hook = renderCanvasNodeStore(harness, {
-      extend: function useConversionUnderTest({ nodes, nodeStore }) {
+      extend: function useConversionUnderTest({ nodes }) {
         return {
           conversion: useWorkspaceCanvasNoteToTaskConversion({
             // Differs from the store on purpose: the conversion must read the store at call time.
             selectedNodeIds: [],
             flowNodes: nodes,
-            updateCanvasDocument: nodeStore.updateCanvasDocument,
-            standardWindowSizeBucket: 'regular',
+            readAgentSettings: createAgentSettingsReader({ standardWindowSizeBucket: 'regular' }),
           }),
           ...useSelectionProbe(),
         }
@@ -143,13 +130,18 @@ describe('convertSelectedNoteToTask in useWorkspaceCanvasNoteToTaskConversion', 
     expect(kinds()).toEqual(['note', 'note'])
   })
 
+  // The document holds no flag after S7, and a write that carries one throws in development, so a
+  // flagged node is put into the store directly: what a document from before S7 held.
   it('converts nothing when the store names none, even if a document node is flagged', () => {
     const { result, harness, kinds } = setup([])
     act(() => {
-      replaceWorkspaceNodes(
-        harness.workspaceId,
-        harness.readStoreDocument().nodes.map(node => ({ ...node, selected: true })),
-      )
+      useAppStore.setState(state => ({
+        workspaces: state.workspaces.map(workspace =>
+          workspace.id === harness.workspaceId
+            ? { ...workspace, nodes: workspace.nodes.map(node => ({ ...node, selected: true })) }
+            : workspace,
+        ),
+      }))
     })
 
     act(() => result.current.conversion.convertSelectedNoteToTask())
@@ -186,7 +178,6 @@ describe('createSpaceFromSelectedNodes in useWorkspaceCanvasCreateSpace', () => 
           workspacePath: '/tmp/repo',
           standardWindowSizeBucket: 'regular',
           reactFlow,
-          updateCanvasDocument: vi.fn(),
           createChildSpaceInParent,
         }),
         ...useSelectionProbe(),
@@ -264,7 +255,6 @@ describe('spatial navigation in useWorkspaceCanvasShortcutActions', () => {
           canvasRef: { current: canvas },
           reactFlow,
           spaceNavigationAnchorIdRef: { current: null },
-          updateCanvasDocument: vi.fn(),
           nodeCreation: {
             createNodeForSession: vi.fn(async () => null),
             createNoteNode: vi.fn(() => null),

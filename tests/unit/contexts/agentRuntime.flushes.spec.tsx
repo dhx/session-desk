@@ -12,7 +12,7 @@ import {
 import { useAgentNodeSessionSwitch } from '../../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useAgentNodeSessionSwitch'
 import { useTerminalAgentSessionActions } from '../../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useTerminalAgentSessionActions'
 import { useWorkspaceCanvasPtyTaskCompletion } from '../../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/usePtyTaskCompletion'
-import { replaceWorkspaceNodes } from '../../../src/contexts/workspace/presentation/renderer/store/workspaceDocumentCommands'
+
 import type { TerminalNodeData } from '../../../src/contexts/workspace/presentation/renderer/types'
 import {
   agentNode,
@@ -24,6 +24,7 @@ import {
   WORKSPACE_A as A,
 } from '../../support/agentRuntimeHarness'
 import { pixelNode } from './workspacePixelLayer.fixtures'
+import { setDocumentNodes } from '../../support/documentNodes'
 
 // The persistence flushes of the session switch, the terminal agent session actions and the PTY
 // task completion (#702, PR 10): each is requested once, after the write it follows, and as often
@@ -78,9 +79,8 @@ describe('the session switch flush', () => {
 
   function renderSwitch(relaunch: () => Promise<unknown>, nodes: Node<TerminalNodeData>[]) {
     const rendered = renderInTwoWorkspaces(
-      ({ nodeStore }) =>
+      () =>
         useAgentNodeSessionSwitch({
-          setNodes: nodeStore.setNodes,
           relaunchAgentNode: relaunch as never,
         }),
       { a: { nodes } },
@@ -132,6 +132,23 @@ describe('the session switch flush', () => {
     expect(flushes[0].notificationsBefore).toBe(0)
   })
 
+  // The switch flushes at its end, explicitly: the history write finds no task and changes nothing.
+  it('flushes once, after the relaunch wrote, when the task node was deleted during it', async () => {
+    const { view, harness, flushes } = renderSwitch(async () => {
+      setDocumentNodes(A, [linked('resume-new')])
+      return receiptFor('resume-new')
+    }, [linked('resume-old'), taskNode('task-1', 'agent-1')])
+
+    await act(async () => {
+      await view.result.current('agent-1', summary('resume-new'))
+    })
+
+    expect(harness.notifications).toHaveBeenCalledTimes(1)
+    expect(flushes).toHaveLength(1)
+    expect(flushes[0].notificationsBefore).toBe(1)
+    expect(flushes[0].document.nodes.map(node => node.id)).toEqual(['agent-1'])
+  })
+
   it('does not flush when the node is not an agent of the store, or is already on the session', async () => {
     const { view, flushes } = renderSwitch(
       async () => receiptFor('resume-new'),
@@ -170,10 +187,9 @@ describe('the terminal session action flush', () => {
 
   function renderActions(reexecAgent: (input: { sessionId: string }) => Promise<unknown>) {
     stubOpencoveApi({ pty: { reexecAgent }, agent: { listSessions: vi.fn() } })
-    const rendered = renderInTwoWorkspaces(
-      ({ nodeStore }) => useTerminalAgentSessionActions({ setNodes: nodeStore.setNodes }),
-      { a: { nodes: [overlayNode('pty-1')] } },
-    )
+    const rendered = renderInTwoWorkspaces(() => useTerminalAgentSessionActions({}), {
+      a: { nodes: [overlayNode('pty-1')] },
+    })
     rendered.harness.notifications.mockClear()
     return rendered
   }
@@ -202,7 +218,7 @@ describe('the terminal session action flush', () => {
   it('does not flush when the write finds the runtime already replaced', async () => {
     const { view, harness, flushes } = renderActions(async input => {
       // The terminal's runtime is replaced while the Worker re-executes.
-      replaceWorkspaceNodes(A, [overlayNode('pty-replacement')])
+      setDocumentNodes(A, [overlayNode('pty-replacement')])
       return await reexecuted(input)
     })
     harness.notifications.mockClear()
@@ -212,6 +228,24 @@ describe('the terminal session action flush', () => {
     })
 
     expect(nodeOf(A, 'terminal-1').data.sessionId).toBe('pty-replacement')
+    // The replacement is the only store write: the re-activation recipe returns its input.
+    expect(harness.notifications).toHaveBeenCalledTimes(1)
+    expect(flushes).toHaveLength(0)
+  })
+
+  it('writes nothing and does not flush when the node was closed during the re-execution', async () => {
+    const { view, harness, flushes } = renderActions(async input => {
+      setDocumentNodes(A, [])
+      return await reexecuted(input)
+    })
+    harness.notifications.mockClear()
+
+    await act(async () => {
+      await view.result.current.reloadOverlayAgent('terminal-1')
+    })
+
+    // The closing is the only store write.
+    expect(harness.notifications).toHaveBeenCalledTimes(1)
     expect(flushes).toHaveLength(0)
   })
 
@@ -236,10 +270,9 @@ describe('the PTY task completion flush', () => {
     listAgentSessions?: (nodeId: string, limit?: number) => Promise<AgentSessionSummary[]>,
   ) {
     const rendered = renderInTwoWorkspaces(
-      ({ canvasState, nodeStore }) => {
+      ({ canvasState }) => {
         useWorkspaceCanvasPtyTaskCompletion({
           nodes: canvasState.flowNodes,
-          setNodes: nodeStore.setNodes,
           listAgentSessions,
         })
       },
@@ -304,10 +337,9 @@ describe('the PTY task completion flush', () => {
       },
     ])
     const { flushes, harness } = renderInTwoWorkspaces(
-      ({ canvasState, nodeStore }) => {
+      ({ canvasState }) => {
         useWorkspaceCanvasPtyTaskCompletion({
           nodes: canvasState.flowNodes,
-          setNodes: nodeStore.setNodes,
           listAgentSessions: query,
         })
       },

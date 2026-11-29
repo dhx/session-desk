@@ -5,6 +5,10 @@ import { afterEach, vi, type Mock } from 'vitest'
 import { useAppStore } from '../../src/app/renderer/shell/store/useAppStore'
 import { useWorkspaceCanvasNodePublishers } from '../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useCanvasNodePublishers'
 import { useWorkspaceCanvasState } from '../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useCanvasState'
+import {
+  useCanvasNodeWriter,
+  type CanvasNodeWriter,
+} from '../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useCanvasNodeWriter'
 import { useWorkspaceCanvasNodesStore } from '../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useNodesStore'
 import {
   readWorkspaceDocument,
@@ -25,6 +29,7 @@ import {
   seedWorkspaceCanvasStore,
   useWorkspaceCanvasStoreNodes,
 } from './workspaceCanvasStoreHarness'
+import { readDefaultAgentSettings } from './agentSettingsReader'
 
 export const CANVAS_DOCUMENT_WORKSPACE_ID = 'workspace-1'
 
@@ -138,6 +143,8 @@ export interface CanvasNodeStoreContext {
   workspaceId: string
   canvasState: ReturnType<typeof useWorkspaceCanvasState>
   nodeStore: ReturnType<typeof useWorkspaceCanvasNodesStore>
+  /** The canvas's node writer, from context: the node store returns none (S7, Decision 8). */
+  writer: CanvasNodeWriter
   publishers: ReturnType<typeof useWorkspaceCanvasNodePublishers>
   nodes: Node<TerminalNodeData>[]
   spaces: WorkspaceSpaceState[]
@@ -180,7 +187,6 @@ export function renderCanvasNodeStore<Extra extends object = Record<never, never
       const canvasState = useWorkspaceCanvasState({
         nodes,
         spaces,
-        viewport: { x: 0, y: 0, zoom: 1 },
       })
       const publishers = useWorkspaceCanvasNodePublishers({ workspaceId: harness.workspaceId })
       const nodeStore = useWorkspaceCanvasNodesStore({
@@ -189,12 +195,15 @@ export function renderCanvasNodeStore<Extra extends object = Record<never, never
         nodes: canvasState.flowNodes,
         standardWindowSizeBucket: 'regular',
         browserDefaultMode: 'iframe',
+        readAgentSettings: readDefaultAgentSettings,
         ...nodeStoreOptions,
       })
+      const writer = useCanvasNodeWriter()
       const context = {
         workspaceId: harness.workspaceId,
         canvasState,
         nodeStore,
+        writer,
         publishers,
         nodes,
         spaces,

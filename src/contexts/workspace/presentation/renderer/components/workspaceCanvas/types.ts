@@ -5,14 +5,15 @@ import type {
   Size,
   SpaceArchiveRecord,
   TaskPriority,
-  TaskRuntimeStatus,
   TerminalNodeData,
   WorkspaceNodeKind,
   WorkspaceSpaceRect,
   WorkspaceSpaceState,
-  WorkspaceViewport,
 } from '../../types'
-import type { AgentSettings } from '@contexts/settings/domain/agentSettings'
+import type {
+  AgentSettings,
+  StandardWindowSizeBucket,
+} from '@contexts/settings/domain/agentSettings'
 import type { TerminalClientDisplayCalibration } from '@contexts/settings/domain/terminalDisplayCalibration'
 import type { MountDto, TerminalPtyGeometry, TerminalRuntimeKind } from '@shared/contracts/dto'
 import type { LabelColor } from '@shared/types/labelColor'
@@ -41,12 +42,21 @@ export interface WorkspaceCanvasProps {
   onOpenSpaceContextMenu?: (spaceId: string, anchor: { x: number; y: number }) => void
   shortcutsEnabled?: boolean
   onAppendSpaceArchiveRecord: (record: SpaceArchiveRecord) => void
-  viewport: WorkspaceViewport
   isMinimapVisible: boolean
-  onViewportChange: (viewport: WorkspaceViewport) => void
   onMinimapVisibilityChange: (isVisible: boolean) => void
   agentSettings: AgentSettings
+  /**
+   * The app's settings as they are when it is called. Commands read through it when they run,
+   * so a settings change reaches them without renewing them. Stable: a canvas takes it once.
+   */
+  readAgentSettings: () => AgentSettings
+  /** For rendering (the terminal windows draw with it). */
   terminalDisplayCalibration?: TerminalClientDisplayCalibration | null
+  /**
+   * The calibration when a command runs (a launch's geometry). It flips through `null` on every
+   * re-check, so no command may be bound to the value of a render. Absent: none applies.
+   */
+  readTerminalDisplayCalibration?: () => TerminalClientDisplayCalibration | null
   onChangePreserveWindowSizesOnArrange: (enabled: boolean) => void
   isFocusNodeTargetZoomPreviewing?: boolean
   focusNodeId?: string | null
@@ -223,6 +233,8 @@ export interface CreateNodeInput {
   profileId?: string | null
   runtimeKind?: TerminalRuntimeKind
   terminalGeometry?: TerminalPtyGeometry | null
+  /** The bucket the caller read when its launch started; the settings at the call otherwise. */
+  standardWindowSizeBucket?: StandardWindowSizeBucket
   workerBinding?: TerminalNodeData['workerBinding']
   title: string
   anchor: Point
@@ -259,8 +271,3 @@ export interface WorkspaceCanvasQuickPreviewState {
   naturalWidth?: number | null
   naturalHeight?: number | null
 }
-
-export type QuickUpdateTaskTitle = (nodeId: string, title: string) => void
-export type QuickUpdateTaskRequirement = (nodeId: string, requirement: string) => void
-export type UpdateTaskStatus = (nodeId: string, status: TaskRuntimeStatus) => void
-export type UpdateNodeScrollback = (nodeId: string, scrollback: string) => void

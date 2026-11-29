@@ -25,6 +25,7 @@ import type {
   NodeCreationPlacementOptions,
   NodePlacementOptions,
   ShowWorkspaceCanvasMessage,
+  WorkspaceCanvasProps,
 } from '../types'
 
 export interface CreateNoteNodeOptions {
@@ -41,6 +42,7 @@ export interface UseWorkspaceCanvasNodesStoreParams {
   onNodeCreated?: (nodeId: string) => void
   standardWindowSizeBucket: StandardWindowSizeBucket
   browserDefaultMode: BrowserMode
+  readAgentSettings: WorkspaceCanvasProps['readAgentSettings']
 }
 
 export interface UseWorkspaceCanvasNodeCreationParams {
@@ -48,14 +50,19 @@ export interface UseWorkspaceCanvasNodeCreationParams {
   workspacePath?: string
   onShowMessage?: ShowWorkspaceCanvasMessage
   onNodeCreated?: (nodeId: string) => void
-  setNodes: UseWorkspaceCanvasNodesStoreResult['setNodes']
   standardWindowSizeBucket: StandardWindowSizeBucket
   browserDefaultMode: BrowserMode
+  /**
+   * `createNodeForSession` sizes the window it creates from the app's settings when it runs: the
+   * role and task commands call it, and a command keeps its identity across a settings change
+   * (S7 of #647, Decision 3). The other creators still take the render's bucket.
+   */
+  readAgentSettings: WorkspaceCanvasProps['readAgentSettings']
 }
 
 export interface CanvasDocumentWriteOptions {
   syncLayout?: boolean
-  /** Requests the persistence flush after the write, also when nothing changed. */
+  /** Requests the persistence flush after a write that applied; none when nothing changed. */
   flush?: boolean
 }
 
@@ -64,22 +71,18 @@ export interface CanvasDocumentRecipeInput {
   spaces: WorkspaceSpaceState[]
 }
 
+/**
+ * Writes nodes and Spaces in one store update, computed from the store's document as it is when
+ * this runs. The recipe must be pure: it runs under the document module's recipe guard.
+ */
+export type UpdateCanvasDocument = (
+  recipe: (document: CanvasDocumentRecipeInput) => CanvasDocumentRecipeInput,
+  options?: CanvasDocumentWriteOptions,
+) => void
+
 export interface UseWorkspaceCanvasNodesStoreResult {
   pendingScrollbackByNodeRef: React.MutableRefObject<Map<string, string>>
   isNodeDraggingRef: React.MutableRefObject<boolean>
-  setNodes: (
-    updater: (prevNodes: Node<TerminalNodeData>[]) => Node<TerminalNodeData>[],
-    options?: CanvasDocumentWriteOptions,
-  ) => void
-  /**
-   * Writes nodes and Spaces in one store update, computed from the store's document as it is when
-   * this runs. The recipe must be pure: it runs under the document module's recipe guard.
-   */
-  updateCanvasDocument: (
-    recipe: (document: CanvasDocumentRecipeInput) => CanvasDocumentRecipeInput,
-    options?: CanvasDocumentWriteOptions,
-  ) => void
-  upsertNode: (nextNode: Node<TerminalNodeData>) => void
   bumpAgentLaunchToken: (nodeId: string) => number
   clearAgentLaunchToken: (nodeId: string) => void
   isAgentLaunchTokenCurrent: (nodeId: string, token: number) => boolean

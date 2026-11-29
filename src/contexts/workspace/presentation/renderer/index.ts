@@ -11,6 +11,6 @@ export {
   repairWorkspaceSpaces,
   setWorkspaceActiveSpace,
   setWorkspaceMinimapVisible,
-  setWorkspaceViewport,
 } from './store/workspaceDocumentCommands'
 export type { WorkspaceState } from './types'
+export { useCanvasCommitProbe } from './components/shared/windowCommitProbe'

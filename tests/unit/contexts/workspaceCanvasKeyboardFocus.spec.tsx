@@ -7,9 +7,9 @@ import { WorkspaceCanvas } from '../../../src/contexts/workspace/presentation/re
 import type {
   TerminalNodeData,
   WorkspaceSpaceState,
-  WorkspaceViewport,
 } from '../../../src/contexts/workspace/presentation/renderer/types'
 import { seedWorkspaceCanvasStore } from '../../support/workspaceCanvasStoreHarness'
+import { agentSettingsProps } from '../../support/agentSettingsReader'
 
 let latestReactFlowProps: Record<string, unknown> = {}
 
@@ -83,7 +83,6 @@ describe('WorkspaceCanvas keyboard focus behavior', () => {
 
     latestReactFlowProps = {}
 
-    const viewport: WorkspaceViewport = { x: 0, y: 0, zoom: 1 }
     const spaces: WorkspaceSpaceState[] = []
     const nodes: Node<TerminalNodeData>[] = []
 
@@ -98,11 +97,9 @@ describe('WorkspaceCanvas keyboard focus behavior', () => {
         spaces={spaces}
         activeSpaceId={null}
         onActiveSpaceChange={() => undefined}
-        viewport={viewport}
         isMinimapVisible={false}
-        onViewportChange={() => undefined}
         onMinimapVisibilityChange={() => undefined}
-        agentSettings={DEFAULT_AGENT_SETTINGS}
+        {...agentSettingsProps(DEFAULT_AGENT_SETTINGS)}
       />,
     )
 

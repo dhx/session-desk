@@ -1,14 +1,13 @@
 import { useCallback, useMemo } from 'react'
 import type { Node } from '@xyflow/react'
 import { useTranslation } from '@app/renderer/i18n'
-import type { StandardWindowSizeBucket } from '@contexts/settings/domain/agentSettings'
+import type { AgentSettings } from '@contexts/settings/domain/agentSettings'
 import type { TerminalNodeData } from '../../../types'
 import { resolveDefaultTaskWindowSize } from '../constants'
 import type { ShowWorkspaceCanvasMessage } from '../types'
 import { resolveWorkspaceLayoutAfterNodeResize } from './useNodesStore.resolveResizeLayout'
-import type { UseWorkspaceCanvasNodesStoreResult } from './useNodesStore.types'
+import { useCanvasNodeWriter } from './useCanvasNodeWriter'
 import {
-  useCanvasDocumentCommands,
   useCanvasUiCommands,
   useReadCanvasDocument,
   useReadCanvasSelection,
@@ -70,15 +69,14 @@ function resolveFallbackTaskTitle(requirement: string, fallbackTitle: string): s
 export function useWorkspaceCanvasNoteToTaskConversion({
   selectedNodeIds,
   flowNodes,
-  updateCanvasDocument,
   onShowMessage,
-  standardWindowSizeBucket,
+  readAgentSettings,
 }: {
   selectedNodeIds: readonly string[]
   flowNodes: Node<TerminalNodeData>[]
-  updateCanvasDocument: UseWorkspaceCanvasNodesStoreResult['updateCanvasDocument']
   onShowMessage?: ShowWorkspaceCanvasMessage
-  standardWindowSizeBucket: StandardWindowSizeBucket
+  /** The app's settings as they are when it is called: a command does not close over them. */
+  readAgentSettings: () => AgentSettings
 }): {
   canConvertSelectedNoteToTask: boolean
   isConvertSelectedNoteToTaskDisabled: boolean
@@ -88,7 +86,7 @@ export function useWorkspaceCanvasNoteToTaskConversion({
   const ui = useCanvasUiCommands()
   const readSelection = useReadCanvasSelection()
   const readDocument = useReadCanvasDocument()
-  const { requestPersistFlush } = useCanvasDocumentCommands()
+  const { updateCanvasDocument } = useCanvasNodeWriter()
 
   const { t } = useTranslation()
   const selectedNoteMeta = useMemo(() => {
@@ -129,53 +127,47 @@ export function useWorkspaceCanvasNoteToTaskConversion({
       }
 
       const fallbackTitle = t('taskWindow.defaultTaskTitle')
-      const defaultTaskSize = resolveDefaultTaskWindowSize(standardWindowSizeBucket)
+      const defaultTaskSize = resolveDefaultTaskWindowSize(
+        readAgentSettings().standardWindowSizeBucket,
+      )
       const now = new Date().toISOString()
       let didConvert = false
 
-      updateCanvasDocument(({ nodes, spaces }) => {
-        const target = nodes.find(node => node.id === normalizedNodeId)
-        const requirement = resolveNoteText(target)?.trim() ?? ''
-        if (!target || requirement.length === 0) {
-          return { nodes, spaces }
-        }
+      updateCanvasDocument(
+        ({ nodes, spaces }) => {
+          const target = nodes.find(node => node.id === normalizedNodeId)
+          const requirement = resolveNoteText(target)?.trim() ?? ''
+          if (!target || requirement.length === 0) {
+            return { nodes, spaces }
+          }
 
-        const title = resolveFallbackTaskTitle(requirement, fallbackTitle)
-        const convertedNodes = nodes.map(node =>
-          node === target ? toTaskNode(node, requirement, title, now) : node,
-        )
-        didConvert = true
+          const title = resolveFallbackTaskTitle(requirement, fallbackTitle)
+          const convertedNodes = nodes.map(node =>
+            node === target ? toTaskNode(node, requirement, title, now) : node,
+          )
+          didConvert = true
 
-        const resolvedLayout = resolveWorkspaceLayoutAfterNodeResize({
-          nodeId: normalizedNodeId,
-          desiredFrame: {
-            position: target.position,
-            size: defaultTaskSize,
-          },
-          nodes: convertedNodes,
-          spaces,
-          gap: 0,
-        })
+          const resolvedLayout = resolveWorkspaceLayoutAfterNodeResize({
+            nodeId: normalizedNodeId,
+            desiredFrame: {
+              position: target.position,
+              size: defaultTaskSize,
+            },
+            nodes: convertedNodes,
+            spaces,
+            gap: 0,
+          })
 
-        return resolvedLayout
-          ? { nodes: resolvedLayout.nodes, spaces: resolvedLayout.spaces }
-          : { nodes: convertedNodes, spaces }
-      })
-
-      if (didConvert) {
-        requestPersistFlush()
-      }
+          return resolvedLayout
+            ? { nodes: resolvedLayout.nodes, spaces: resolvedLayout.spaces }
+            : { nodes: convertedNodes, spaces }
+        },
+        { flush: true },
+      )
 
       return didConvert
     },
-    [
-      onShowMessage,
-      readDocument,
-      requestPersistFlush,
-      standardWindowSizeBucket,
-      t,
-      updateCanvasDocument,
-    ],
+    [onShowMessage, readAgentSettings, readDocument, t, updateCanvasDocument],
   )
 
   const convertSelectedNoteToTask = useCallback(() => {

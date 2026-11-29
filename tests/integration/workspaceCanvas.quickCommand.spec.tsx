@@ -3,19 +3,12 @@ import type { Node } from '@xyflow/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import WebSocket from 'ws'
 import type { QuickCommand } from '../../src/contexts/settings/domain/agentSettings'
-import type {
-  TerminalNodeData,
-  WorkspaceSpaceState,
-} from '../../src/contexts/workspace/presentation/renderer/types'
+import type { TerminalNodeData } from '../../src/contexts/workspace/presentation/renderer/types'
 import {
   CANVAS_STORE_TEST_WORKSPACE_ID,
   renderHookWithCanvasStore,
 } from '../support/canvasStoreTestHarness'
 import { createCanvasDocumentHarness } from '../support/canvasDocumentHarness'
-import {
-  commitCanvasDocument,
-  replaceWorkspaceNodes,
-} from '../../src/contexts/workspace/presentation/renderer/store/workspaceDocumentCommands'
 import { useWorkspaceCanvasQuickMenuActions } from '../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useInteractions.quickMenuActions'
 import { useWorkspaceCanvasNodeCreation } from '../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useNodesStore.createNodes'
 import { createRemotePtySessionCoordinator } from '../../src/app/main/controlSurface/remote/remotePtyRuntime.sessionCoordinator'
@@ -25,6 +18,8 @@ import {
   RemotePtyAgentStateReplay,
 } from '../../src/app/main/controlSurface/remote/remotePtyRuntime.attach'
 import { writeRemotePtyThroughAttachedSocket } from '../../src/app/main/controlSurface/remote/remotePtyRuntime.socketSend'
+import { setDocumentNodes } from '../support/documentNodes'
+import { readDefaultAgentSettings } from '../support/agentSettingsReader'
 
 vi.mock('electron', () => ({ webContents: { fromId: () => null } }))
 
@@ -114,26 +109,15 @@ function setup() {
     ],
   })
   const readNodes = (): Node<TerminalNodeData>[] => document.readStoreDocument().nodes
-  // The push-away of the created node writes through one recipe, as the node store runs it.
-  const updateCanvasDocument = (
-    recipe: (document: { nodes: Node<TerminalNodeData>[]; spaces: WorkspaceSpaceState[] }) => {
-      nodes: Node<TerminalNodeData>[]
-      spaces: WorkspaceSpaceState[]
-    },
-  ) => {
-    commitCanvasDocument(CANVAS_STORE_TEST_WORKSPACE_ID, current => {
-      const next = recipe({ nodes: current.nodes, spaces: current.spaces })
-      return { ...current, nodes: next.nodes, spaces: next.spaces }
-    })
-  }
   const onShowMessage = vi.fn()
   const hook = renderHookWithCanvasStore(
     ({ workspaceId }) => {
       const creationOptions = {
         setNodes: (updater: (nodes: Node<TerminalNodeData>[]) => Node<TerminalNodeData>[]) => {
-          replaceWorkspaceNodes(CANVAS_STORE_TEST_WORKSPACE_ID, updater(readNodes()))
+          setDocumentNodes(CANVAS_STORE_TEST_WORKSPACE_ID, updater(readNodes()))
         },
         standardWindowSizeBucket: 'regular' as const,
+        readAgentSettings: readDefaultAgentSettings,
         browserDefaultMode: 'native' as const,
         onShowMessage,
       }
@@ -144,7 +128,6 @@ function setup() {
         workspaceId,
         // A detached worktree uses Control Surface spawn, outside the workspace root.
         workspacePath: '/workspace',
-        updateCanvasDocument,
         websiteWindowsEnabled: true,
         defaultTerminalProfileId: null,
         terminalFontSize: 13,
@@ -209,7 +192,7 @@ describe('terminal quick command launch and PTY attachment', () => {
     })
     await waitFor(() => expect(harness.attach).toHaveBeenCalledTimes(1))
     act(() => {
-      replaceWorkspaceNodes(CANVAS_STORE_TEST_WORKSPACE_ID, [])
+      setDocumentNodes(CANVAS_STORE_TEST_WORKSPACE_ID, [])
     })
     harness.coordinator.onSessionAttached('created-session', { role: 'controller', epoch: 1 })
     await launch

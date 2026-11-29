@@ -71,7 +71,7 @@ Plugin distribution 返回 `failed`/`conflict` 时 exit 1，candidate 结果位�
 Exit 5 also covers operations missing from an older Worker. Restart or update OpenCove, then retry. Ordinary invalid input still exits 2.
 
 `pty attach` 是流式例外：stdout 只有原始终端输出，远端退出 0 → CLI 0，其他退出 → CLI 1，Ctrl-C detach → 130。
-`worker start` 前台运行，结束后返回状态 JSON。Windows 通过父进程 IPC 请求 Worker 自身完成 drain 和 lock release；超过共享停止预算才强制终止。
+`worker start` 前台运行，结束后返回状态 JSON。Windows 通过父进程 IPC 请求 Worker 自身完成 drain 和 lock release；超过共享停止预算才强制终止。Desktop 停止它自己启动的 Worker 时在 Windows 上使用同一个请求（Worker 尚未 ready 或 IPC 已关闭时立即终止）。
 `runtime prepare` 从 stdin 接收托管部署 JSON，成功返回 `{"status":"prepared"}`。
 默认机器模式将子进程诊断保存在最终 `error.details.diagnostics`（最多 16,384 个 UTF-16 code units，截断时 `diagnosticsTruncated: true`），stderr 仍是单个 JSON 文档。TTY 可显示诊断；`-o json` 禁用隐式诊断输出。
 `worker start`、`runtime verify/prepare` 可显式使用 `--stream-progress`：stderr 实时输出原始进度/诊断，失败时追加错误 JSON，因此该模式的 stderr 是流而非单个 JSON 文档。托管 SSH bootstrap 显式使用此模式。
@@ -363,7 +363,14 @@ Launcher 使用本 Worker 的 runtime executable；CLI 从环境读取 endpoint/
 `node.create` 和 UI 创建流程在 spawn 前预留 node ID；Worker 校验已有节点的所属记录，
 恢复使用 Worker 保存的身份。远端由实际 hosting Worker 签发 grant。凭证在 spawn 注册完成后
 激活，失败、退出、kill、hosting Worker shutdown 时失效。`system.whoami` 返回 caller identity、
-scopeTier、instanceId 和 appVersion，不返回 token/hash。
+scopeTier、instanceId 和 appVersion，不返回 token/hash；对 grant 调用者还返回
+`canvasReachable`。
+
+在远端 Worker 上运行的终端（delegated grant）持有 Home 的 project/Space/node ID，但 canvas 在
+Home 上，hosting Worker 无法访问：`whoami` 显示 `canvasReachable: false`，所有 canvas 与 agent
+命令以 exit 4、`common.forbidden`、`details.reason: canvas_unreachable` 明确拒绝，绝不返回
+`not_found`；文件和 Git 等 host 操作仍可用，`api ops` 将被拒绝的操作标为 `denied`。规则见
+[Control Surface](../architecture/CONTROL_SURFACE.md) 的 “Delegated sessions (D7)”。
 
 Windows 直接以 `wsl.exe` 启动 canvas PTY 暂时明确拒绝 scoped identity：Windows shim 路径与
 loopback URL 不能保证在 WSL 中可用。应在 WSL 内运行 hosting Worker，并通过 mount 使用它。

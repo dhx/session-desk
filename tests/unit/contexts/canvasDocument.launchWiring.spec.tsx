@@ -99,28 +99,10 @@ const PANE_MENU = { kind: 'pane', x: 20, y: 20, flowX: 400, flowY: 300 } as cons
 // dependencies change and a missing `documentCommands` shows.
 const nodesRef = { current: [] }
 const spacesRef = { current: [] }
-const setNodes = vi.fn()
 const onSpacesChange = vi.fn()
 const onShowMessage = vi.fn()
 const createNodeForSession = vi.fn()
 const metrics = { fontSize: 13 }
-const noopRef = () => ({ current: vi.fn() })
-const actionRefs = new Proxy(
-  {},
-  {
-    get(target: Record<string, unknown>, key: string) {
-      return (target[key] ??= { current: vi.fn() })
-    },
-  },
-) as never
-const taskRefs = {
-  runTaskAgentRef: noopRef(),
-  resumeTaskAgentSessionRef: noopRef(),
-  removeTaskAgentSessionRecordRef: noopRef(),
-  updateTaskStatusRef: noopRef(),
-  quickUpdateTaskTitleRef: noopRef(),
-  quickUpdateTaskRequirementRef: noopRef(),
-}
 
 function renderWithWorkspaces<Result>(useHook: () => Result) {
   let shown = 'workspace-a'
@@ -213,23 +195,21 @@ describe('the writer that launch callers hand to the mount repair and the bindin
   const taskParams = () =>
     ({
       onSpacesChange,
-      setNodes,
       createNodeForSession,
       buildAgentNodeTitle: () => 'Agent',
       launchAgentInNode: vi.fn(),
-      agentSettings: DEFAULT_AGENT_SETTINGS,
+      readAgentSettings: () => DEFAULT_AGENT_SETTINGS,
+      readTerminalDisplayCalibration: () => null,
       workspaceId: 'workspace',
       workspacePath: '/repo',
       taskTagOptions: [],
-      terminalDisplayMetrics: metrics,
-      ...taskRefs,
     }) as unknown as Parameters<typeof useWorkspaceCanvasTaskActions>[0]
   const stableTaskParams = taskParams()
 
   it('gives the task run its workspace commands', async () => {
     await expectsWriterOfTheRender({
       useHook: () => useWorkspaceCanvasTaskActions(stableTaskParams),
-      invoke: () => taskRefs.runTaskAgentRef.current('task'),
+      invoke: ({ hook }) => hook.runTaskAgent('task'),
       writerOf: () =>
         (lastCall(runTaskAgentAction)[1] as { updateSpaces: unknown } | undefined)?.updateSpaces,
     })
@@ -238,7 +218,7 @@ describe('the writer that launch callers hand to the mount repair and the bindin
   it('gives the task resume its workspace commands', async () => {
     await expectsWriterOfTheRender({
       useHook: () => useWorkspaceCanvasTaskActions(stableTaskParams),
-      invoke: () => taskRefs.resumeTaskAgentSessionRef.current('task', 'record'),
+      invoke: ({ hook }) => hook.resumeTaskAgentSession('task', 'record'),
       writerOf: () =>
         (lastCall(resumeTaskAgentSessionAction)[2] as { updateSpaces: unknown } | undefined)
           ?.updateSpaces,
@@ -250,25 +230,20 @@ describe('the writer that launch callers hand to the mount repair and the bindin
       workspaceId: 'workspace',
       workspacePath: '/repo',
       agentSettings: DEFAULT_AGENT_SETTINGS,
+      readAgentSettings: () => DEFAULT_AGENT_SETTINGS,
       readDocument: vi.fn(),
-      setNodes,
       onSpacesChange,
       onShowMessage,
       standardWindowSizeBucket: 'regular',
       createRoleNode: vi.fn(),
       createNodeForSession,
-      updateRoleProvider: vi.fn(),
       updateRoleInput: vi.fn(),
       appendRoleRunRecord: vi.fn(),
-      actionRefs,
       buildAgentNodeTitle: () => 'Role',
     } as unknown as Parameters<typeof useWorkspaceCanvasRoleActions>[0]
     await expectsWriterOfTheRender({
       useHook: () => useWorkspaceCanvasRoleActions(params),
-      invoke: () =>
-        (
-          actionRefs as unknown as { runRoleRef: { current: (id: string) => Promise<void> } }
-        ).runRoleRef.current('role'),
+      invoke: ({ hook }) => hook.runRole('role'),
       writerOf: () =>
         (lastCall(runRoleNodeAction)[2] as { updateSpaces: unknown } | undefined)?.updateSpaces,
     })
@@ -276,14 +251,12 @@ describe('the writer that launch callers hand to the mount repair and the bindin
 
   it('gives the agent launcher its workspace commands', async () => {
     const params = {
-      agentSettings: DEFAULT_AGENT_SETTINGS,
+      readAgentSettings: () => DEFAULT_AGENT_SETTINGS,
       workspaceId: 'workspace',
       workspacePath: '/repo',
-      setNodes,
       onSpacesChange,
       onShowMessage,
       createNodeForSession,
-      standardWindowSizeBucket: 'regular',
       buildAgentNodeTitle: () => 'Agent',
     } as unknown as Parameters<typeof useWorkspaceCanvasAgentLauncher>[0]
     await expectsWriterOfTheRender({
@@ -310,7 +283,6 @@ describe('the writer that launch callers hand to the mount repair and the bindin
       terminalFontSize: 13,
       terminalDisplayMetrics: metrics,
       createNodeForSession,
-      setNodes,
       onSpacesChange,
       onShowMessage,
     } as unknown as Parameters<typeof useWorkspaceCanvasTerminalCreation>[0]
@@ -331,7 +303,6 @@ describe('the writer that launch callers hand to the mount repair and the bindin
       createNoteNode: vi.fn(),
       spacesRef,
       nodesRef,
-      setNodes,
       onSpacesChange,
       defaultTerminalProfileId: null,
       terminalFontSize: 13,

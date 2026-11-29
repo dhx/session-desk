@@ -16,7 +16,7 @@ import {
   type CollapseArrangeSnapshot,
 } from '../../../utils/canvasCollapseArrange'
 import { focusNodeInViewport } from '../helpers'
-import type { UseWorkspaceCanvasNodesStoreResult } from '../hooks/useNodesStore.types'
+import { useCanvasNodeWriter } from '../hooks/useCanvasNodeWriter'
 import type { WorkspaceCollapseValue } from './WorkspaceCollapseContext'
 import { planNodeExpansion } from './planNodeExpansion'
 import { useCollapseLayoutMotion } from './useCollapseLayoutMotion'
@@ -32,7 +32,6 @@ interface Params {
   canvasRef?: RefObject<HTMLElement | null>
   nodes: Node<TerminalNodeData>[]
   spaces: WorkspaceSpaceState[]
-  updateCanvasDocument: UseWorkspaceCanvasNodesStoreResult['updateCanvasDocument']
   reactFlow: ReactFlowInstance<Node<TerminalNodeData>>
   focusNodeTargetZoom: number
   nodeExpandBehavior: NodeExpandBehavior
@@ -43,7 +42,6 @@ export function useCanvasCollapse({
   canvasRef,
   nodes,
   spaces,
-  updateCanvasDocument,
   reactFlow,
   focusNodeTargetZoom,
   nodeExpandBehavior,
@@ -61,6 +59,7 @@ export function useCanvasCollapse({
   const update = useCanvasCollapseStore(store => store.update)
   const readDocument = useReadCanvasDocument()
   const { requestPersistFlush } = useCanvasDocumentCommands()
+  const { updateCanvasDocument } = useCanvasNodeWriter()
   const { prepare: prepareMotion, getDelay: getMotionDelay } = useCollapseLayoutMotion(
     workspaceId,
     canvasRef,
@@ -222,10 +221,13 @@ export function useCanvasCollapse({
           const committed = planCollapsedArrangement(spaceId, input.nodes, input.spaces, current)
           return committed ? { nodes: committed.nodes, spaces: committed.spaces } : input
         },
-        { syncLayout: false, flush: true },
+        { syncLayout: false },
       )
+      // The operation flushes once, at its end, whatever the write did: the collapse state stored
+      // above is persisted next to the document, and the write may have changed nothing.
+      requestPersistFlush()
     },
-    [prepareMotion, readDocument, update, updateCanvasDocument, workspaceId],
+    [prepareMotion, readDocument, requestPersistFlush, update, updateCanvasDocument, workspaceId],
   )
   const undoArrange = useCallback(
     (spaceId: string) => {
@@ -254,15 +256,26 @@ export function useCanvasCollapse({
           )
           return { nodes: committed.nodes, spaces: committed.spaces }
         },
-        { syncLayout: false, flush: true },
+        { syncLayout: false },
       )
+      // As in `collapseAndArrange`: one flush at the end, whatever the write did. The restore
+      // returns its input when the layout changed since the snapshot.
+      requestPersistFlush()
       setUndoHistory(previous => {
         const next = new Map(previous)
         next.delete(spaceId)
         return next
       })
     },
-    [prepareMotion, readDocument, undoHistory, update, updateCanvasDocument, workspaceId],
+    [
+      prepareMotion,
+      readDocument,
+      requestPersistFlush,
+      undoHistory,
+      update,
+      updateCanvasDocument,
+      workspaceId,
+    ],
   )
   return useMemo(
     () => ({

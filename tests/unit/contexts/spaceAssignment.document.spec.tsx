@@ -5,12 +5,10 @@ import { useAppStore } from '../../../src/app/renderer/shell/store/useAppStore'
 import { useCanvasCollapseStore } from '../../../src/contexts/workspace/presentation/renderer/store/useCanvasCollapseStore'
 import { EMPTY_CANVAS_COLLAPSE } from '../../../src/contexts/workspace/presentation/renderer/utils/canvasCollapse'
 import { TERMINAL_LAYOUT_SYNC_EVENT } from '../../../src/contexts/workspace/presentation/renderer/components/terminalNode/constants'
+import { useCanvasNodeWriter } from '../../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useCanvasNodeWriter'
 import { useWorkspaceCanvasNodesStore } from '../../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useNodesStore'
 import { assignNodeToSpaceAndExpand } from '../../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useInteractions.spaceAssignment'
-import {
-  readWorkspaceDocument,
-  replaceWorkspaceNodes,
-} from '../../../src/contexts/workspace/presentation/renderer/store/workspaceDocumentCommands'
+import { readWorkspaceDocument } from '../../../src/contexts/workspace/presentation/renderer/store/workspaceDocumentCommands'
 import type {
   TerminalNodeData,
   WorkspaceSpaceState,
@@ -24,6 +22,8 @@ import {
   useWorkspaceCanvasStoreNodes,
   replaceSpacesInStore,
 } from '../../support/workspaceCanvasStoreHarness'
+import { setDocumentNodes } from '../../support/documentNodes'
+import { readDefaultAgentSettings } from '../../support/agentSettingsReader'
 
 // The push-away that follows a node creation reads the document when it writes and writes the
 // moved nodes and the pushed Spaces in one store update (#702, PR 6). The node was already added
@@ -72,7 +72,7 @@ function assign(updateCanvasDocument: Updater, input: Omit<Assign, 'updateCanvas
 function setup(nodes: Node<TerminalNodeData>[], spaces: WorkspaceSpaceState[]) {
   const harness = createCanvasDocumentHarness({ nodes, spaces })
   const view = renderCanvasNodeStore(harness)
-  return { harness, view, update: () => view.result.current.nodeStore.updateCanvasDocument }
+  return { harness, view, update: () => view.result.current.writer.updateCanvasDocument }
 }
 
 function storedNode(
@@ -125,7 +125,7 @@ describe('assignNodeToSpaceAndExpand as one store write', () => {
 
     act(() => {
       // The canvas copy of the nodes lags this write until React renders again.
-      replaceWorkspaceNodes(harness.workspaceId, [...harness.readStoreDocument().nodes, bystander])
+      setDocumentNodes(harness.workspaceId, [...harness.readStoreDocument().nodes, bystander])
       assign(update(), {
         workspaceId: harness.workspaceId,
         createdNodeId: wide.id,
@@ -155,7 +155,7 @@ describe('assignNodeToSpaceAndExpand as one store write', () => {
       assignCreated(wide)
       // Nothing was in the way of the first assignment. The second node is created after it, and
       // so is the node that it will meet.
-      replaceWorkspaceNodes(harness.workspaceId, [
+      setDocumentNodes(harness.workspaceId, [
         ...harness.readStoreDocument().nodes,
         wider,
         farBystander,
@@ -394,13 +394,15 @@ describe('assignNodeToSpaceAndExpand after a workspace switch', () => {
     const view = renderInCanvasDocument(
       () => {
         const nodes = useWorkspaceCanvasStoreNodes(shown)
-        return useWorkspaceCanvasNodesStore({
+        useWorkspaceCanvasNodesStore({
           workspaceId: shown,
           workspacePath: `/tmp/${shown}`,
           nodes,
           standardWindowSizeBucket: 'regular',
           browserDefaultMode: 'iframe',
+          readAgentSettings: readDefaultAgentSettings,
         })
+        return useCanvasNodeWriter()
       },
       { workspaceId: () => shown },
     )

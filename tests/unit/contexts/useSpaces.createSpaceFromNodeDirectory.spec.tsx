@@ -83,7 +83,6 @@ function useSpacesUnderTest({ workspaceId, nodeStore, nodes, spaces }: CanvasNod
       standardWindowSizeBucket: 'regular',
       reactFlow: reactFlow as unknown as ReactFlowInstance<Node<TerminalNodeData>>,
       nodes,
-      updateCanvasDocument: nodeStore.updateCanvasDocument,
       spaces,
       onShowMessage,
     }),

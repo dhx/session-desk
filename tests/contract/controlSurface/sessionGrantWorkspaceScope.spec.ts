@@ -271,7 +271,7 @@ it('checks or names every ID field an agent terminal can send', async () => {
   }
   const unchecked: string[] = []
   for (const op of CONTROL_SURFACE_OPERATIONS) {
-    if (sessionGrantAccess(op.id).access === 'denied') {
+    if (sessionGrantAccess(op.id, { tier: 'interact', delegated: false }).access === 'denied') {
       continue
     }
     const fields = new Set<string>()

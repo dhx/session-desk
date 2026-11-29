@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_AGENT_ENV_BY_PROVIDER } from '../../../src/contexts/settings/domain/agentEnv'
 import { useWorkspaceCanvasAgentNodeLifecycle } from '../../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useAgentNodeLifecycle'
 import { useAppStore } from '../../../src/app/renderer/shell/store/useAppStore'
-import { replaceWorkspaceNodes } from '../../../src/contexts/workspace/presentation/renderer/store/workspaceDocumentCommands'
+import { createAgentSettingsReader } from '../../support/agentSettingsReader'
+
 import {
   agentNode,
   nodeOf,
@@ -13,6 +14,7 @@ import {
   WORKSPACE_A as A,
   WORKSPACE_B as B,
 } from '../../support/agentRuntimeHarness'
+import { setDocumentNodes } from '../../support/documentNodes'
 
 // The agent lifecycle reads the committed nodes of the workspace whose render made its callbacks
 // (#702, PR 10). A launch that the user interrupts by switching workspace finds its node after
@@ -44,11 +46,31 @@ vi.mock(
     }
   },
 )
+// The lifecycle takes its writer from context. A `stable` render gets a writer of one identity
+// that writes through the one of the latest render, as the old `stableSetNodes` was.
+const writer = vi.hoisted(() => ({ stable: false }))
+vi.mock(
+  '../../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useCanvasNodeWriter',
+  async importOriginal => {
+    const { mockStableNodeWriter } = await import('../../support/stableNodeWriter')
+    return mockStableNodeWriter(
+      await importOriginal<
+        typeof import('../../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useCanvasNodeWriter')
+      >(),
+      () => writer.stable,
+    )
+  },
+)
 const translation = vi.hoisted(() => ({ t: (key: string) => key }))
 vi.mock('@app/renderer/i18n', () => ({ useTranslation: () => translation }))
 
-const agentEnvByProvider = DEFAULT_AGENT_ENV_BY_PROVIDER
-const terminalDisplayMetrics = { fontSize: 13 }
+const readAgentSettings = createAgentSettingsReader({
+  agentFullAccess: true,
+  codexReuseRunningAppServer: false,
+  defaultTerminalProfileId: null,
+  terminalFontSize: 13,
+  agentEnvByProvider: DEFAULT_AGENT_ENV_BY_PROVIDER,
+})
 
 // `stable` pins the reader's place in the dependency lists: the writer, the project id and the
 // path then keep their value, so none of them can rebuild a callback and hide a missing reader.
@@ -56,19 +78,15 @@ function renderLifecycle(
   documents: Parameters<typeof renderInTwoWorkspaces>[1],
   { stable = false } = {},
 ) {
-  return renderInTwoWorkspaces(({ workspaceId, nodeStore, stableSetNodes }) => {
+  writer.stable = stable
+  return renderInTwoWorkspaces(({ workspaceId, nodeStore }) => {
     return useWorkspaceCanvasAgentNodeLifecycle({
       workspaceId: stable ? 'project' : workspaceId,
       workspacePath: stable ? '/repo' : `/tmp/${workspaceId}`,
-      setNodes: stable ? stableSetNodes : nodeStore.setNodes,
       bumpAgentLaunchToken: nodeStore.bumpAgentLaunchToken,
       isAgentLaunchTokenCurrent: nodeStore.isAgentLaunchTokenCurrent,
-      agentFullAccess: true,
-      codexReuseRunningAppServer: false,
-      defaultTerminalProfileId: null,
-      terminalFontSize: 13,
-      terminalDisplayMetrics,
-      agentEnvByProvider,
+      readAgentSettings,
+      readTerminalDisplayCalibration: () => null,
     })
   }, documents)
 }
@@ -151,7 +169,7 @@ describe('the agent lifecycle in two workspaces', () => {
     await waitFor(() => expect(launched.api.launch).toHaveBeenCalledTimes(1))
     // The node leaves its workspace during the await, as a close would remove it.
     act(() => {
-      replaceWorkspaceNodes(A, [])
+      setDocumentNodes(A, [])
     })
     showB()
     await act(async () => {
@@ -208,7 +226,7 @@ describe('the agent lifecycle in two workspaces', () => {
     showB()
 
     await act(async () => {
-      replaceWorkspaceNodes(B, [agentNode('agent-b', { sessionId: '' })])
+      setDocumentNodes(B, [agentNode('agent-b', { sessionId: '' })])
       await view.result.current.reloadAgentNode('agent-b')
     })
 
