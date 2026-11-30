@@ -2,17 +2,13 @@ export { useWorkspaceCanvasAgentNodeLifecycle } from './useAgentNodeLifecycle'
 export { useWorkspaceCanvasAgentSupport } from './useCanvasAgentSupport'
 export { useWorkspaceCanvasAgentLauncher } from './useAgentLauncher'
 export { useWorkspaceCanvasAgentLastMessageCopy } from './useAgentLastMessageToNote'
-export {
-  useWorkspaceCanvasActionRefs,
-  useWorkspaceCanvasSyncActionRefs,
-  type WorkspaceCanvasActionRefs,
-} from './useActionRefs'
 export { useWorkspaceCanvasApplyNodeChanges } from './useApplyNodeChanges'
 export { useWorkspaceCanvasArrange } from './useArrange'
-export { useWorkspaceCanvasDerivedConfig } from './useCanvasDerivedConfig'
 export { useWorkspaceCanvasImageImport } from './useCanvasImageImport'
 export { useWorkspaceCanvasState } from './useCanvasState'
 export { useWorkspaceCanvasComposedNodeTypes } from './useCanvasNodeTypes'
+export { useComposedCanvasNodeCommands } from './useCanvasNodeCommands'
+export { useWorkspaceCanvasSelectNode } from './useSelectNode'
 export { useWorkspaceCanvasInputMode } from './useCanvasInputMode'
 export { useWorkspaceCanvasLifecycleBindings } from './useCanvasLifecycleBindings'
 export { useWorkspaceCanvasNodePublishers } from './useCanvasNodePublishers'

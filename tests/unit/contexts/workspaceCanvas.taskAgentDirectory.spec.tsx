@@ -7,7 +7,6 @@ import { resolveDefaultAgentWindowSize } from '../../../src/contexts/workspace/p
 import type {
   TerminalNodeData,
   WorkspaceSpaceState,
-  WorkspaceViewport,
 } from '../../../src/contexts/workspace/presentation/renderer/types'
 import { readWorkspaceDocument } from '../../../src/contexts/workspace/presentation/renderer/store/workspaceDocumentCommands'
 import { WorkspaceCanvas } from '../../../src/contexts/workspace/presentation/renderer/components/WorkspaceCanvas'
@@ -15,6 +14,7 @@ import {
   seedWorkspaceCanvasStore,
   useWorkspaceCanvasStoreNodes,
 } from '../../support/workspaceCanvasStoreHarness'
+import { agentSettingsProps } from '../../support/agentSettingsReader'
 
 vi.mock('@xyflow/react', () => {
   let currentNodes: Array<{ id: string; type: string; data: unknown }> = []
@@ -171,7 +171,6 @@ describe('WorkspaceCanvas task agent directory', () => {
       },
     ]
 
-    const viewport: WorkspaceViewport = { x: 0, y: 0, zoom: 1 }
     const spaces: WorkspaceSpaceState[] = [
       {
         id: 'space-1',
@@ -199,15 +198,13 @@ describe('WorkspaceCanvas task agent directory', () => {
           spaces={spaces}
           activeSpaceId="space-1"
           onActiveSpaceChange={() => undefined}
-          viewport={viewport}
           isMinimapVisible={false}
-          onViewportChange={() => undefined}
           onMinimapVisibilityChange={() => undefined}
-          agentSettings={{
+          {...agentSettingsProps({
             ...DEFAULT_AGENT_SETTINGS,
             defaultTerminalWindowScalePercent: 120,
             standardWindowSizeBucket: 'large',
-          }}
+          })}
         />
       )
     }

@@ -17,6 +17,15 @@ import {
 } from '../../support/canvasDocumentHarness'
 import { createRowNodes, createSpace } from '../../support/canvasSelectionFixtures'
 import { replaceSpacesInStore } from '../../support/workspaceCanvasStoreHarness'
+import {
+  createAgentSettingsReader,
+  readDefaultAgentSettings,
+} from '../../support/agentSettingsReader'
+
+const readAgentSettings = createAgentSettingsReader({
+  standardWindowSizeBucket: 'regular',
+  focusNodeTargetZoom: 1,
+})
 
 // `t` is stable, as it is in the app: a callback that lists it must not be rebuilt on every render,
 // or it could hide a writer or a reader that is missing from the same list.
@@ -92,14 +101,11 @@ function readDocument(workspaceId: string) {
 
 /**
  * Seeds workspaces A and B, renders `useHook` under the provider of the shown workspace, and
- * returns the view and a function that shows B. `useHook` receives the shown workspace and the
- * node store's writer of that workspace, as the canvas hands it down.
+ * returns the view and a function that shows B. `useHook` receives the shown workspace; a hook
+ * takes the writer of that workspace from context.
  */
 function renderInTwoWorkspaces<Result>(
-  useHook: (input: {
-    workspaceId: string
-    updateCanvasDocument: ReturnType<typeof useWorkspaceCanvasNodesStore>['updateCanvasDocument']
-  }) => Result,
+  useHook: (input: { workspaceId: string }) => Result,
   documents: Record<
     'a' | 'b',
     { nodes?: Node<TerminalNodeData>[]; spaces?: WorkspaceSpaceState[] }
@@ -115,14 +121,15 @@ function renderInTwoWorkspaces<Result>(
   let shown = A
   const view = renderInCanvasDocument(
     () => {
-      const nodeStore = useWorkspaceCanvasNodesStore({
+      useWorkspaceCanvasNodesStore({
         workspaceId: shown,
         workspacePath: `/tmp/${shown}`,
         nodes: [],
         standardWindowSizeBucket: 'regular',
         browserDefaultMode: 'iframe',
+        readAgentSettings: readDefaultAgentSettings,
       })
-      return useHook({ workspaceId: shown, updateCanvasDocument: nodeStore.updateCanvasDocument })
+      return useHook({ workspaceId: shown })
     },
     { workspaceId: () => shown },
   )
@@ -162,7 +169,7 @@ describe('useCanvasCollapse in two workspaces', () => {
       },
     })
     const { view, showB } = renderInTwoWorkspaces(
-      ({ workspaceId, updateCanvasDocument }) =>
+      ({ workspaceId }) =>
         useCanvasCollapse({
           workspaceId,
           nodes: [],
@@ -170,7 +177,6 @@ describe('useCanvasCollapse in two workspaces', () => {
           reactFlow: reactFlow as never,
           focusNodeTargetZoom: 1,
           nodeExpandBehavior: 'push-away',
-          updateCanvasDocument,
         }),
       {
         a: { nodes: [node('target', 0, 0), node('peer', 100, 0)] },
@@ -210,14 +216,12 @@ describe('the menu actions in two workspaces', () => {
 
   function renderMenuActions(documents: Parameters<typeof renderInTwoWorkspaces>[1]) {
     return renderInTwoWorkspaces(
-      ({ updateCanvasDocument }) =>
+      () =>
         useWorkspaceCanvasMenuActions({
           selectedNodeIds: [],
           flowNodes: [],
           reactFlow,
-          standardWindowSizeBucket: 'regular',
-          focusNodeTargetZoom: 1,
-          updateCanvasDocument,
+          readAgentSettings,
         }),
       documents,
     )

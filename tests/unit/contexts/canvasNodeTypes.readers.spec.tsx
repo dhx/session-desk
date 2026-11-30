@@ -4,13 +4,13 @@ import { ReactFlowProvider } from '@xyflow/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useAppStore } from '../../../src/app/renderer/shell/store/useAppStore'
 import { DEFAULT_AGENT_SETTINGS } from '../../../src/contexts/settings/domain/agentSettings'
-import { useWorkspaceCanvasActionRefs } from '../../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useActionRefs'
 import { useWorkspaceCanvasNodeTypes } from '../../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/nodeTypes'
 import { WorkspaceCanvasNodeTypesProvider } from '../../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/nodeTypes.context'
 import type { WorkspaceSpaceState } from '../../../src/contexts/workspace/presentation/renderer/types'
 import { CanvasStoreTestProvider } from '../../support/canvasStoreTestHarness'
 import { createCanvasDocumentHarness } from '../../support/canvasDocumentHarness'
 import { replaceSpacesInStore } from '../../support/workspaceCanvasStoreHarness'
+import { noopNodeCommands } from '../../support/nodeCommandsFixture'
 import { pixelNode } from './workspacePixelLayer.fixtures'
 
 // The node types read the Spaces of the document when they render (#702, PR 14): the mount of a
@@ -105,17 +105,13 @@ function Canvas() {
   renders += 1
   const [, setTick] = useState(0)
   tick = () => setTick(value => value + 1)
-  const actions = useWorkspaceCanvasActionRefs()
   const composed = useWorkspaceCanvasNodeTypes({
-    ...actions,
     workspacePath: '/repo',
     agentProviderOrder: DEFAULT_AGENT_SETTINGS.agentProviderOrder,
     defaultProvider: DEFAULT_AGENT_SETTINGS.defaultProvider,
     browserDefaultMode: DEFAULT_AGENT_SETTINGS.browserDefaultMode,
     browserSearchEngine: DEFAULT_AGENT_SETTINGS.browserSearchEngine,
-    selectNode: () => {},
-    convertNoteToTask: () => false,
-    setNodeLabelColorOverride: () => {},
+    commands: noopNodeCommands,
   })
   const Document = composed.nodeTypes.documentNode
   const Task = composed.nodeTypes.taskNode

@@ -7,10 +7,21 @@ import type { WorkspaceCanvasMessageTone } from '@contexts/workspace/presentatio
 import type {
   SpaceArchiveRecord,
   WorkspaceState,
-  WorkspaceViewport,
 } from '@contexts/workspace/presentation/renderer/types'
 import type { FocusRequest, ProjectContextMenuState } from '../types'
+import { useAppStore } from '../store/useAppStore'
+import { readAppliedTerminalDisplayCalibration } from '../hooks/useTerminalDisplayAlignmentLifecycle'
 import { WorkspaceEmptyState } from './WorkspaceEmptyState'
+
+// Module scope, so the memoized canvas gets the same function on every render of the shell.
+function readAgentSettings(): AgentSettings {
+  return useAppStore.getState().agentSettings
+}
+
+// Module scope for the same reason: the owner's applied calibration as the settings now allow it.
+function readTerminalDisplayCalibration(): TerminalClientDisplayCalibration | null {
+  return readAppliedTerminalDisplayCalibration(useAppStore.getState().agentSettings)
+}
 
 function WorkspaceMainComponent({
   activeWorkspace,
@@ -23,7 +34,6 @@ function WorkspaceMainComponent({
   onAddWorkspace,
   onShowMessage,
   onAppendSpaceArchiveRecord,
-  onViewportChange,
   onMinimapVisibilityChange,
   onChangePreserveWindowSizesOnArrange,
   onActiveSpaceChange,
@@ -39,7 +49,6 @@ function WorkspaceMainComponent({
   onAddWorkspace: () => void
   onShowMessage: (message: string, tone?: WorkspaceCanvasMessageTone) => void
   onAppendSpaceArchiveRecord: (record: SpaceArchiveRecord) => void
-  onViewportChange: (viewport: WorkspaceViewport) => void
   onMinimapVisibilityChange: (isVisible: boolean) => void
   onChangePreserveWindowSizesOnArrange: (enabled: boolean) => void
   onActiveSpaceChange: (spaceId: string | null) => void
@@ -100,9 +109,7 @@ function WorkspaceMainComponent({
         worktreesRoot={activeWorkspace.worktreesRoot}
         nodes={activeWorkspace.nodes}
         onAppendSpaceArchiveRecord={onAppendSpaceArchiveRecord}
-        viewport={activeWorkspace.viewport}
         isMinimapVisible={activeWorkspace.isMinimapVisible}
-        onViewportChange={onViewportChange}
         onMinimapVisibilityChange={onMinimapVisibilityChange}
         onChangePreserveWindowSizesOnArrange={onChangePreserveWindowSizesOnArrange}
         spaces={activeWorkspace.spaces}
@@ -111,7 +118,9 @@ function WorkspaceMainComponent({
         onOpenSpaceContextMenu={handleOpenSpaceContextMenu}
         shortcutsEnabled={shortcutsEnabled}
         agentSettings={agentSettings}
+        readAgentSettings={readAgentSettings}
         terminalDisplayCalibration={terminalDisplayCalibration}
+        readTerminalDisplayCalibration={readTerminalDisplayCalibration}
         isFocusNodeTargetZoomPreviewing={isFocusNodeTargetZoomPreviewing}
         focusNodeId={focusNodeId}
         focusNodeInput={focusNodeInput}

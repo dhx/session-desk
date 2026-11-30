@@ -33,10 +33,8 @@ import {
   createSpace,
 } from '../../support/canvasSelectionFixtures'
 import { replaceSpacesInStore } from '../../support/workspaceCanvasStoreHarness'
-import {
-  readWorkspaceDocument,
-  replaceWorkspaceNodes,
-} from '@contexts/workspace/presentation/renderer/store/workspaceDocumentCommands'
+import { readWorkspaceDocument } from '@contexts/workspace/presentation/renderer/store/workspaceDocumentCommands'
+import { setDocumentNodes } from '../../support/documentNodes'
 
 // Each writer of the node selection writes the canvas store's `selection` slice with one command
 // and the two React Flow store flags in the same call, and writes nothing else: not the document
@@ -185,14 +183,20 @@ describe('selectNode', () => {
     expect(result.current.readSelection()).toMatchObject({ nodeIds: ['a'], spaceIds: [] })
   })
 
-  it('does not count a window the store names but the document no longer holds', () => {
-    // `gone` is not "already selected": the click selects it alone, as it did when the base
-    // was the document's nodes.
+  it('writes nothing for a window the document no longer holds', () => {
+    // Invariant 2 of #761: a command whose target the document no longer holds writes nothing
+    // about it. `gone` is a dangling id (a late callback of a closed window): selecting it would
+    // leave it in the slice and clear the selection of the windows that are there.
     const { result } = setup({ nodeIds: ['a', 'gone'] })
+    const flagsBefore = result.current.readFlowFlags()
+    const spies = spyOnCommands(result.current.selection)
 
     act(() => result.current.select('gone'))
+    act(() => result.current.select('gone', { toggle: true }))
 
-    expect(result.current.readSelection().nodeIds).toEqual(['gone'])
+    expect(result.current.readSelection().nodeIds).toEqual(['a', 'gone'])
+    expect(result.current.readFlowFlags()).toEqual(flagsBefore)
+    expect(spies.select).not.toHaveBeenCalled()
   })
 
   it('toggles within the scope, keeps the Spaces and turns the drag surface mode on', () => {
@@ -289,7 +293,6 @@ describe('node selection writers in useWorkspaceCanvasInteractions', () => {
         defaultTerminalProfileId: null,
         terminalFontSize: 13,
         terminalDisplayMetrics: {} as never,
-        updateCanvasDocument: vi.fn(),
         standardWindowSizeBucket: 'regular',
         browserDefaultMode: 'headless' as never,
         createNodeForSession: vi.fn(async () => null),
@@ -603,13 +606,12 @@ describe('Space click selection in useWorkspaceCanvasSpaceDrag', () => {
         return harness.readStoreDocument().nodes
       },
     }
-    function useDragUnderTest({ workspaceId, nodeStore }: CanvasNodeStoreContext) {
+    function useDragUnderTest({ workspaceId }: CanvasNodeStoreContext) {
       const flow = useReactFlow<Node<TerminalNodeData>>()
       return {
         drag: useWorkspaceCanvasSpaceDrag({
           workspaceId,
           reactFlow: { ...flow, screenToFlowPosition: point => point, getZoom: () => 1 },
-          updateCanvasDocument: nodeStore.updateCanvasDocument,
         }),
         ...useStoreProbe(),
       }
@@ -715,7 +717,7 @@ describe('Space click selection in useWorkspaceCanvasSpaceDrag', () => {
 
   it('moves the windows selected in the store together with the Space it drags', () => {
     // `c` is outside Space `s` and selected; dragging `s` must carry it. `d` is not selected.
-    const { holder, down, up } = setup({ flagged: ['c'], nodeIds: ['c'], spaceIds: ['s'] })
+    const { holder, down, up } = setup({ nodeIds: ['c'], spaceIds: ['s'] })
     const before = Object.fromEntries(holder.nodes.map(node => [node.id, node.position.x]))
 
     down('s', { x: 100, y: -40 })
@@ -845,7 +847,7 @@ describe('the selection writers read the document when they run', () => {
   // read at call time sees it.
   function addWindowAfterRender(harness: CanvasDocumentHarness): void {
     act(() => {
-      replaceWorkspaceNodes(harness.workspaceId, [
+      setDocumentNodes(harness.workspaceId, [
         ...harness.readStoreDocument().nodes,
         { ...documentRow(['n'])[0], position: { x: 800, y: 0 } },
       ])

@@ -10,7 +10,7 @@ import {
 } from '../../../src/app/renderer/shell/utils/ptyEventHub'
 import { useWorkspaceCanvasPtyTaskCompletion } from '../../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/usePtyTaskCompletion'
 import { useAppStore } from '../../../src/app/renderer/shell/store/useAppStore'
-import { replaceWorkspaceNodes } from '../../../src/contexts/workspace/presentation/renderer/store/workspaceDocumentCommands'
+
 import {
   agentNode,
   nodeOf,
@@ -18,6 +18,7 @@ import {
   WORKSPACE_A as A,
   WORKSPACE_B as B,
 } from '../../support/agentRuntimeHarness'
+import { setDocumentNodes } from '../../support/documentNodes'
 
 // The PTY task completion reads the observed node from the store when an event arrives, and when
 // a title scan finishes (#702, PR 10): a node the store holds before the canvas view catches up is
@@ -98,17 +99,12 @@ describe('the PTY task completion in two workspaces', () => {
   function renderCompletion(
     documents: Parameters<typeof renderInTwoWorkspaces>[1],
     query: (nodeId: string, limit?: number) => Promise<AgentSessionSummary[]>,
-    onWrite?: () => void,
   ) {
     // `workspaceId` is optional for the hook and left out here: only the document reader can then
     // move the subscription to the workspace shown.
-    return renderInTwoWorkspaces(({ canvasState, nodeStore }) => {
+    return renderInTwoWorkspaces(({ canvasState }) => {
       useWorkspaceCanvasPtyTaskCompletion({
         nodes: canvasState.flowNodes,
-        setNodes: (updater, options) => {
-          onWrite?.()
-          nodeStore.setNodes(updater, options)
-        },
         listAgentSessions: query,
       })
     }, documents)
@@ -119,7 +115,7 @@ describe('the PTY task completion in two workspaces', () => {
     renderCompletion({}, query)
 
     await act(async () => {
-      replaceWorkspaceNodes(A, [watched('agent-a')])
+      setDocumentNodes(A, [watched('agent-a')])
       emitMetadata(metadataOf('agent-a'))
     })
 
@@ -133,14 +129,14 @@ describe('the PTY task completion in two workspaces', () => {
     ])
     const { showB } = renderCompletion({}, query)
     await act(async () => {
-      replaceWorkspaceNodes(A, [watched('agent-a')])
+      setDocumentNodes(A, [watched('agent-a')])
       emitMetadata(metadataOf('agent-a'))
     })
     expect(nodeOf(A, 'agent-a').data.title).toBe('codex · Title of agent-a')
 
     showB()
     await act(async () => {
-      replaceWorkspaceNodes(B, [watched('agent-b')])
+      setDocumentNodes(B, [watched('agent-b')])
       emitMetadata(metadataOf('agent-b'))
     })
 
@@ -183,23 +179,25 @@ describe('the PTY task completion in two workspaces', () => {
           resolve = onResolve
         }),
     )
-    const writes = vi.fn()
-    renderCompletion({ a: { nodes: [watched('agent-a')] } }, query, writes)
+    const { harness } = renderCompletion({ a: { nodes: [watched('agent-a')] } }, query)
     await act(async () => {
       emitMetadata(metadataOf('agent-a'))
     })
     expect(query).toHaveBeenCalledTimes(1)
-    writes.mockClear()
 
     // The runtime of the node is replaced in the store while the scan runs; the scan re-reads it.
     await act(async () => {
-      replaceWorkspaceNodes(A, [
+      setDocumentNodes(A, [
         { ...watched('agent-a'), data: { ...watched('agent-a').data, sessionId: 'replacement' } },
       ])
+    })
+    harness.notifications.mockClear()
+    await act(async () => {
       resolve([summaryOf('agent-a-resume', 'Review persistence')])
     })
 
     expect(nodeOf(A, 'agent-a').data.title).toBe('codex · default')
-    expect(writes).not.toHaveBeenCalled()
+    // Nothing was written: the store notified no one.
+    expect(harness.notifications).not.toHaveBeenCalled()
   })
 })

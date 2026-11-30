@@ -1,14 +1,152 @@
 import React, { useEffect } from 'react'
-import { render } from '@testing-library/react'
+import { act, render } from '@testing-library/react'
 import { ReactFlowProvider, useStoreApi, type Node, type ReactFlowInstance } from '@xyflow/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createCanvasInputModalityState } from '../../../utils/inputModality'
 import type { TerminalNodeData } from '../../../types'
 import { useWorkspaceCanvasTrackpadGestures } from './useTrackpadGestures'
+import { resolveWheelZoomDelta } from './useTrackpadGestures.helpers'
 import { TRACKPAD_GESTURE_LOCK_GAP_MS, VIEWPORT_INTERACTION_SETTLE_MS } from '../constants'
 import { selectViewportInteractionActive } from '../../terminalNode/reactFlowState'
 
-type WheelHandler = (event: WheelEvent) => void
+type Camera = { x: number; y: number; zoom: number }
+type FlowStore = ReturnType<typeof useStoreApi<Node<TerminalNodeData>>>
+
+type GestureResult = ReturnType<typeof useWorkspaceCanvasTrackpadGestures>
+type HarnessProps = {
+  inputMode: 'mouse' | 'trackpad' | 'auto'
+  wheelBehavior: 'pan' | 'zoom'
+  workspaceId: string
+}
+
+// The gestures read React Flow's camera when an event arrives (#647 S8). The mock `setViewport`
+// writes the store as `setViewport(..., { duration: 0 })` does, and a test moves the store under
+// the hook, as a navigation animation moves it. The hook owns the gesture lock, the input modality,
+// the detected mode and the capture flag (S8 PR 4): a test sees them through what the hook returns
+// and through what its events do.
+function mountGestures({
+  inputMode = 'trackpad',
+  wheelBehavior = 'pan',
+  withNode = false,
+}: Partial<Pick<HarnessProps, 'inputMode' | 'wheelBehavior'>> & {
+  withNode?: boolean
+} = {}) {
+  const resultRef = { current: null as GestureResult | null }
+  const storeRef = { current: null as FlowStore | null }
+  const canvasRef = { current: null as HTMLDivElement | null }
+  const setViewport = vi.fn((viewport: Camera) => {
+    storeRef.current?.setState({ transform: [viewport.x, viewport.y, viewport.zoom] })
+    return Promise.resolve(true)
+  })
+  const reactFlow = { setViewport } as unknown as ReactFlowInstance<Node<TerminalNodeData>>
+
+  function TestHarness({
+    inputMode: inputModeSetting,
+    wheelBehavior: wheelBehaviorSetting,
+    workspaceId,
+  }: HarnessProps): React.JSX.Element {
+    const store = useStoreApi<Node<TerminalNodeData>>()
+    const result = useWorkspaceCanvasTrackpadGestures({
+      workspaceId,
+      canvasInputModeSetting: inputModeSetting,
+      canvasWheelBehaviorSetting: wheelBehaviorSetting,
+      canvasWheelZoomModifierSetting: 'primary',
+      canvasRef,
+      reactFlow,
+    })
+
+    useEffect(() => {
+      resultRef.current = result
+      storeRef.current = store
+    })
+
+    return (
+      <div
+        ref={node => {
+          canvasRef.current = node
+        }}
+      >
+        {withNode ? (
+          <div className="react-flow__node">
+            <div data-testid="node-target" />
+          </div>
+        ) : null}
+      </div>
+    )
+  }
+
+  let props: HarnessProps = { inputMode, wheelBehavior, workspaceId: 'workspace-1' }
+  const rendered = render(
+    <ReactFlowProvider>
+      <TestHarness {...props} />
+    </ReactFlowProvider>,
+  )
+
+  const canvas = canvasRef.current
+  const store = storeRef.current
+  expect(canvas).not.toBeNull()
+  expect(resultRef.current?.handleCanvasWheelCapture).toBeTypeOf('function')
+  expect(store).not.toBeNull()
+
+  return {
+    canvas: canvas as HTMLDivElement,
+    nodeTarget: withNode ? rendered.getByTestId('node-target') : null,
+    store: store as FlowStore,
+    setViewport,
+    result: (): GestureResult => resultRef.current as GestureResult,
+    rerender: (next: Partial<HarnessProps>): void => {
+      props = { ...props, ...next }
+      rendered.rerender(
+        <ReactFlowProvider>
+          <TestHarness {...props} />
+        </ReactFlowProvider>,
+      )
+    },
+    camera: (): Camera => {
+      const [x, y, zoom] = (store as FlowStore).getState().transform
+      return { x, y, zoom }
+    },
+    moveCamera: (camera: Camera): void => {
+      ;(store as FlowStore).setState({ transform: [camera.x, camera.y, camera.zoom] })
+    },
+    // Returns the event, so a test can see whether the canvas took it (`preventDefault`).
+    wheel: (target: Element | null, overrides: Partial<WheelEvent>): WheelEvent => {
+      const event = {
+        deltaX: 0,
+        deltaY: 0,
+        deltaMode: 0,
+        altKey: false,
+        ctrlKey: false,
+        metaKey: false,
+        shiftKey: false,
+        timeStamp: 100,
+        clientX: 0,
+        clientY: 0,
+        target,
+        preventDefault: vi.fn(),
+        stopPropagation: vi.fn(),
+        ...overrides,
+      } as unknown as WheelEvent
+      act(() => resultRef.current?.handleCanvasWheelCapture(event))
+      return event
+    },
+    advance: (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms)),
+  }
+}
+
+function dispatchGesture(
+  target: Element,
+  type: 'gesturestart' | 'gesturechange' | 'gestureend',
+  init: { scale?: number; clientX?: number; clientY?: number; timeStamp?: number } = {},
+): Event {
+  const event = new Event(type, { bubbles: true, cancelable: true })
+  for (const [key, value] of Object.entries(init)) {
+    Object.defineProperty(event, key, { value, configurable: true })
+  }
+  act(() => {
+    target.dispatchEvent(event)
+  })
+  return event
+}
 
 describe('useWorkspaceCanvasTrackpadGestures', () => {
   beforeEach(() => {
@@ -30,380 +168,332 @@ describe('useWorkspaceCanvasTrackpadGestures', () => {
     vi.useRealTimers()
   })
 
-  it('commits the persisted viewport after wheel panning settles', async () => {
-    const handlerRef = { current: null as WheelHandler | null }
-    const canvasRef = { current: null as HTMLDivElement | null }
-    const trackpadGestureLockRef = { current: null }
-    const viewportRef = { current: { x: 0, y: 0, zoom: 1 } }
-    const inputModalityStateRef = { current: createCanvasInputModalityState('trackpad') }
-    const setDetectedCanvasInputMode = vi.fn()
-    const setIsCanvasWheelGestureCaptureActive = vi.fn()
-    const reactFlow = {
-      setViewport: vi.fn(),
-    } as unknown as ReactFlowInstance<Node<TerminalNodeData>>
-    const onViewportChange = vi.fn()
+  // The commit point (useCanvasViewportCommit) writes the committed viewport when the camera
+  // settles; the gestures only move React Flow's camera and release their lock.
+  it('moves the camera once per wheel pan and releases the lock after the gap', async () => {
+    const mounted = mountGestures()
 
-    function TestHarness(): React.JSX.Element {
-      const { handleCanvasWheelCapture } = useWorkspaceCanvasTrackpadGestures({
-        canvasInputModeSetting: 'trackpad',
-        canvasWheelBehaviorSetting: 'pan',
-        canvasWheelZoomModifierSetting: 'primary',
-        resolvedCanvasInputMode: 'trackpad',
-        inputModalityStateRef,
-        setDetectedCanvasInputMode,
-        canvasRef,
-        trackpadGestureLockRef,
-        setIsCanvasWheelGestureCaptureActive,
-        viewportRef,
-        reactFlow,
-        onViewportChange,
-      })
+    mounted.wheel(mounted.canvas, { deltaX: 100 })
 
-      useEffect(() => {
-        handlerRef.current = handleCanvasWheelCapture
-      }, [handleCanvasWheelCapture])
+    expect(mounted.setViewport).toHaveBeenCalledTimes(1)
+    expect(mounted.camera()).toEqual({ x: -50, y: 0, zoom: 1 })
+    expect(mounted.result().isCanvasWheelGestureCaptureActive).toBe(true)
 
-      return (
-        <div
-          ref={node => {
-            canvasRef.current = node
-          }}
-        />
-      )
-    }
+    await mounted.advance(VIEWPORT_INTERACTION_SETTLE_MS)
 
-    render(
-      <ReactFlowProvider>
-        <TestHarness />
-      </ReactFlowProvider>,
-    )
+    expect(mounted.setViewport).toHaveBeenCalledTimes(1)
 
-    const wheelHandler = handlerRef.current
-    expect(wheelHandler).toBeTypeOf('function')
+    await mounted.advance(100)
 
-    const target = canvasRef.current
-    expect(target).not.toBeNull()
+    expect(mounted.result().isCanvasWheelGestureCaptureActive).toBe(false)
+  })
 
-    wheelHandler?.({
-      deltaX: 100,
-      deltaY: 0,
-      deltaMode: 0,
-      altKey: false,
-      ctrlKey: false,
-      metaKey: false,
-      shiftKey: false,
-      timeStamp: 100,
-      clientX: 0,
-      clientY: 0,
-      target,
-      preventDefault: vi.fn(),
-      stopPropagation: vi.fn(),
-    } as unknown as WheelEvent)
+  // Decision 2 of S8: nothing here commits a viewport. A pending timer after an event would be a
+  // second commit path next to the commit point.
+  it('arms only the interaction flag and the lock gap after a wheel pan or zoom', () => {
+    const pan = mountGestures()
+    pan.wheel(pan.canvas, { deltaX: 100 })
+    // the interaction-active flag and the lock gap
+    expect(vi.getTimerCount()).toBe(2)
+    vi.clearAllTimers()
 
-    expect(reactFlow.setViewport).toHaveBeenCalledTimes(1)
-    expect(onViewportChange).toHaveBeenCalledTimes(0)
-    expect(setIsCanvasWheelGestureCaptureActive).toHaveBeenCalledWith(true)
+    pan.wheel(pan.canvas, { deltaY: -10, ctrlKey: true, clientX: 100, clientY: 50, timeStamp: 900 })
+    expect(vi.getTimerCount()).toBe(2)
+  })
 
-    await vi.advanceTimersByTimeAsync(VIEWPORT_INTERACTION_SETTLE_MS)
+  it('arms only the interaction flag after a Safari pinch ends', () => {
+    const mounted = mountGestures({ inputMode: 'auto', wheelBehavior: 'zoom' })
 
-    expect(onViewportChange).toHaveBeenCalledTimes(1)
-    expect(onViewportChange).toHaveBeenCalledWith({ x: -50, y: 0, zoom: 1 })
+    dispatchGesture(mounted.canvas, 'gesturestart', { scale: 1, timeStamp: 100 })
+    dispatchGesture(mounted.canvas, 'gesturechange', { scale: 2, timeStamp: 116 })
+    dispatchGesture(mounted.canvas, 'gestureend')
 
-    await vi.advanceTimersByTimeAsync(100)
-
-    expect(setIsCanvasWheelGestureCaptureActive).toHaveBeenCalledWith(false)
+    expect(vi.getTimerCount()).toBe(1)
   })
 
   it('handles Safari gesture pinch events by zooming the canvas (and preventing browser zoom)', async () => {
-    const canvasRef = { current: null as HTMLDivElement | null }
-    const trackpadGestureLockRef = { current: null }
-    const viewportRef = { current: { x: 0, y: 0, zoom: 1 } }
-    const inputModalityStateRef = { current: createCanvasInputModalityState('mouse') }
-    const setDetectedCanvasInputMode = vi.fn()
-    const setIsCanvasWheelGestureCaptureActive = vi.fn()
-    const reactFlow = {
-      setViewport: vi.fn(),
-    } as unknown as ReactFlowInstance<Node<TerminalNodeData>>
-    const onViewportChange = vi.fn()
+    const mounted = mountGestures({ inputMode: 'auto', wheelBehavior: 'zoom' })
 
-    function TestHarness(): React.JSX.Element {
-      useWorkspaceCanvasTrackpadGestures({
-        canvasInputModeSetting: 'auto',
-        canvasWheelBehaviorSetting: 'zoom',
-        canvasWheelZoomModifierSetting: 'primary',
-        resolvedCanvasInputMode: 'trackpad',
-        inputModalityStateRef,
-        setDetectedCanvasInputMode,
-        canvasRef,
-        trackpadGestureLockRef,
-        setIsCanvasWheelGestureCaptureActive,
-        viewportRef,
-        reactFlow,
-        onViewportChange,
-      })
-
-      return (
-        <div
-          ref={node => {
-            canvasRef.current = node
-          }}
-        />
-      )
-    }
-
-    render(
-      <ReactFlowProvider>
-        <TestHarness />
-      </ReactFlowProvider>,
-    )
-
-    const target = canvasRef.current
-    expect(target).not.toBeNull()
-
-    const startEvent = new Event('gesturestart', { bubbles: true, cancelable: true })
-    Object.defineProperty(startEvent, 'scale', { value: 1, configurable: true })
-    Object.defineProperty(startEvent, 'clientX', { value: 100, configurable: true })
-    Object.defineProperty(startEvent, 'clientY', { value: 50, configurable: true })
-    Object.defineProperty(startEvent, 'timeStamp', { value: 100, configurable: true })
-    target?.dispatchEvent(startEvent)
+    const startEvent = dispatchGesture(mounted.canvas, 'gesturestart', {
+      scale: 1,
+      clientX: 100,
+      clientY: 50,
+      timeStamp: 100,
+    })
     expect(startEvent.defaultPrevented).toBe(true)
 
-    const changeEvent = new Event('gesturechange', { bubbles: true, cancelable: true })
-    Object.defineProperty(changeEvent, 'scale', { value: 2, configurable: true })
-    Object.defineProperty(changeEvent, 'clientX', { value: 100, configurable: true })
-    Object.defineProperty(changeEvent, 'clientY', { value: 50, configurable: true })
-    Object.defineProperty(changeEvent, 'timeStamp', { value: 120, configurable: true })
-    target?.dispatchEvent(changeEvent)
+    const changeEvent = dispatchGesture(mounted.canvas, 'gesturechange', {
+      scale: 2,
+      clientX: 100,
+      clientY: 50,
+      timeStamp: 120,
+    })
     expect(changeEvent.defaultPrevented).toBe(true)
 
-    expect(reactFlow.setViewport).toHaveBeenCalledTimes(1)
-    expect(reactFlow.setViewport).toHaveBeenCalledWith(
-      { x: -100, y: -50, zoom: 2 },
-      { duration: 0 },
-    )
+    expect(mounted.setViewport).toHaveBeenCalledTimes(1)
+    expect(mounted.setViewport).toHaveBeenCalledWith({ x: -100, y: -50, zoom: 2 }, { duration: 0 })
+    expect(mounted.result().isCanvasWheelGestureCaptureActive).toBe(true)
 
-    await vi.advanceTimersByTimeAsync(VIEWPORT_INTERACTION_SETTLE_MS)
+    await mounted.advance(VIEWPORT_INTERACTION_SETTLE_MS)
 
-    expect(onViewportChange).toHaveBeenCalledTimes(1)
-    expect(onViewportChange).toHaveBeenCalledWith({ x: -100, y: -50, zoom: 2 })
-    expect(setIsCanvasWheelGestureCaptureActive).toHaveBeenCalledWith(true)
+    expect(mounted.camera()).toEqual({ x: -100, y: -50, zoom: 2 })
 
-    target?.dispatchEvent(new Event('gestureend', { bubbles: true, cancelable: true }))
+    dispatchGesture(mounted.canvas, 'gestureend')
 
-    expect(setIsCanvasWheelGestureCaptureActive).toHaveBeenCalledWith(false)
+    expect(mounted.result().isCanvasWheelGestureCaptureActive).toBe(false)
   })
 
+  // The lock is the hook's own: what a test sees of it is the capture flag, which is on while the
+  // canvas holds an active session, and whether the canvas takes a wheel that lands on a window.
   it('keeps the canvas as the wheel owner after a gesture gap until pointer intent changes', async () => {
-    const handlerRef = { current: null as WheelHandler | null }
-    const canvasRef = { current: null as HTMLDivElement | null }
-    const trackpadGestureLockRef = { current: null }
-    const viewportRef = { current: { x: 0, y: 0, zoom: 1 } }
-    const inputModalityStateRef = { current: createCanvasInputModalityState('trackpad') }
-    const setDetectedCanvasInputMode = vi.fn()
-    const setIsCanvasWheelGestureCaptureActive = vi.fn()
-    const reactFlow = {
-      setViewport: vi.fn(),
-    } as unknown as ReactFlowInstance<Node<TerminalNodeData>>
-    const onViewportChange = vi.fn()
-
-    function TestHarness(): React.JSX.Element {
-      const { handleCanvasWheelCapture } = useWorkspaceCanvasTrackpadGestures({
-        canvasInputModeSetting: 'trackpad',
-        canvasWheelBehaviorSetting: 'pan',
-        canvasWheelZoomModifierSetting: 'primary',
-        resolvedCanvasInputMode: 'trackpad',
-        inputModalityStateRef,
-        setDetectedCanvasInputMode,
-        canvasRef,
-        trackpadGestureLockRef,
-        setIsCanvasWheelGestureCaptureActive,
-        viewportRef,
-        reactFlow,
-        onViewportChange,
+    const mounted = mountGestures({ withNode: true })
+    const nodeTarget = mounted.nodeTarget as HTMLElement
+    const pointerMove = () =>
+      act(() => {
+        nodeTarget.dispatchEvent(new PointerEvent('pointermove', { bubbles: true }))
       })
 
-      useEffect(() => {
-        handlerRef.current = handleCanvasWheelCapture
-      }, [handleCanvasWheelCapture])
+    mounted.wheel(mounted.canvas, { deltaX: 100, timeStamp: 100 })
 
-      return (
-        <div
-          ref={node => {
-            canvasRef.current = node
-          }}
-        >
-          <div className="react-flow__node">
-            <div data-testid="node-target" />
-          </div>
-        </div>
-      )
-    }
+    await mounted.advance(16)
+    pointerMove()
+    expect(mounted.result().isCanvasWheelGestureCaptureActive).toBe(true)
+    mounted.wheel(nodeTarget, { deltaX: 100, timeStamp: 116 })
+    expect(mounted.camera().x).toBe(-100)
 
-    const { getByTestId } = render(
-      <ReactFlowProvider>
-        <TestHarness />
-      </ReactFlowProvider>,
-    )
+    await mounted.advance(TRACKPAD_GESTURE_LOCK_GAP_MS)
 
-    const wheelHandler = handlerRef.current
-    const canvasTarget = canvasRef.current
-    const nodeTarget = getByTestId('node-target')
-    expect(wheelHandler).toBeTypeOf('function')
-    expect(canvasTarget).not.toBeNull()
+    // The session is settling: no longer capturing, but the canvas still owns the next wheel.
+    expect(mounted.result().isCanvasWheelGestureCaptureActive).toBe(false)
 
-    const dispatchWheel = (target: HTMLElement | null, timeStamp: number): void => {
-      wheelHandler?.({
-        deltaX: 100,
-        deltaY: 0,
-        deltaMode: 0,
-        altKey: false,
-        ctrlKey: false,
-        metaKey: false,
-        shiftKey: false,
-        timeStamp,
-        clientX: 0,
-        clientY: 0,
-        target,
-        preventDefault: vi.fn(),
-        stopPropagation: vi.fn(),
-      } as unknown as WheelEvent)
-    }
-    dispatchWheel(canvasTarget, 100)
+    const settledWheel = mounted.wheel(nodeTarget, { deltaX: 100, timeStamp: 400 })
 
-    await vi.advanceTimersByTimeAsync(16)
-    nodeTarget.dispatchEvent(new PointerEvent('pointermove', { bubbles: true }))
-    expect(trackpadGestureLockRef.current).toMatchObject({ owner: 'canvas', phase: 'active' })
-    dispatchWheel(nodeTarget, 116)
-    expect(viewportRef.current.x).toBe(-100)
+    expect(mounted.setViewport).toHaveBeenCalledTimes(3)
+    expect(settledWheel.preventDefault).toHaveBeenCalled()
+    expect(mounted.result().isCanvasWheelGestureCaptureActive).toBe(true)
 
-    await vi.advanceTimersByTimeAsync(TRACKPAD_GESTURE_LOCK_GAP_MS)
+    await mounted.advance(TRACKPAD_GESTURE_LOCK_GAP_MS)
 
-    expect(trackpadGestureLockRef.current).toMatchObject({
-      action: 'pan',
-      owner: 'canvas',
-      phase: 'settling',
-      lastTimestamp: 116,
-    })
+    expect(mounted.result().isCanvasWheelGestureCaptureActive).toBe(false)
 
-    dispatchWheel(nodeTarget, 400)
+    pointerMove()
 
-    expect(reactFlow.setViewport).toHaveBeenCalledTimes(3)
-    expect(trackpadGestureLockRef.current).toMatchObject({
-      action: 'pan',
-      owner: 'canvas',
-      phase: 'active',
-      lastTimestamp: 400,
-    })
-
-    await vi.advanceTimersByTimeAsync(TRACKPAD_GESTURE_LOCK_GAP_MS)
-
-    expect(trackpadGestureLockRef.current).toMatchObject({
-      action: 'pan',
-      owner: 'canvas',
-      phase: 'settling',
-      lastTimestamp: 400,
-    })
-
-    nodeTarget.dispatchEvent(new PointerEvent('pointermove', { bubbles: true }))
-
-    expect(trackpadGestureLockRef.current).toBeNull()
-    expect(setIsCanvasWheelGestureCaptureActive).toHaveBeenCalledWith(false)
+    expect(mounted.result().isCanvasWheelGestureCaptureActive).toBe(false)
 
     // This is the E2E failure sequence: an idle gap followed by pointer movement
     // intentionally routes the next wheel to the node, without another canvas pan.
-    dispatchWheel(nodeTarget, 700)
-    expect(reactFlow.setViewport).toHaveBeenCalledTimes(3)
-    expect(viewportRef.current.x).toBe(-150)
-    expect(trackpadGestureLockRef.current).toMatchObject({ owner: 'node', phase: 'active' })
+    const nodeWheel = mounted.wheel(nodeTarget, { deltaX: 100, timeStamp: 700 })
+    expect(mounted.setViewport).toHaveBeenCalledTimes(3)
+    expect(mounted.camera().x).toBe(-150)
+    expect(nodeWheel.preventDefault).not.toHaveBeenCalled()
   })
 
   it('keeps viewport interaction active across sparse contiguous wheel gestures', async () => {
-    const handlerRef = { current: null as WheelHandler | null }
-    const storeRef = {
-      current: null as ReturnType<typeof useStoreApi<Node<TerminalNodeData>>> | null,
-    }
-    const canvasRef = { current: null as HTMLDivElement | null }
-    const trackpadGestureLockRef = { current: null }
-    const viewportRef = { current: { x: 0, y: 0, zoom: 1 } }
-    const inputModalityStateRef = { current: createCanvasInputModalityState('trackpad') }
-    const setDetectedCanvasInputMode = vi.fn()
-    const setIsCanvasWheelGestureCaptureActive = vi.fn()
-    const reactFlow = {
-      setViewport: vi.fn(),
-    } as unknown as ReactFlowInstance<Node<TerminalNodeData>>
-    const onViewportChange = vi.fn()
+    const mounted = mountGestures()
 
-    function TestHarness(): React.JSX.Element {
-      const store = useStoreApi<Node<TerminalNodeData>>()
-      const { handleCanvasWheelCapture } = useWorkspaceCanvasTrackpadGestures({
-        canvasInputModeSetting: 'trackpad',
-        canvasWheelBehaviorSetting: 'pan',
-        canvasWheelZoomModifierSetting: 'primary',
-        resolvedCanvasInputMode: 'trackpad',
-        inputModalityStateRef,
-        setDetectedCanvasInputMode,
-        canvasRef,
-        trackpadGestureLockRef,
-        setIsCanvasWheelGestureCaptureActive,
-        viewportRef,
-        reactFlow,
-        onViewportChange,
+    mounted.wheel(mounted.canvas, { deltaX: 80, timeStamp: 100 })
+    expect(selectViewportInteractionActive(mounted.store.getState())).toBe(true)
+
+    await mounted.advance(150)
+    expect(selectViewportInteractionActive(mounted.store.getState())).toBe(true)
+
+    mounted.wheel(mounted.canvas, { deltaX: 80, timeStamp: 260 })
+    await mounted.advance(150)
+    expect(selectViewportInteractionActive(mounted.store.getState())).toBe(true)
+
+    await mounted.advance(VIEWPORT_INTERACTION_SETTLE_MS)
+    expect(selectViewportInteractionActive(mounted.store.getState())).toBe(false)
+  })
+
+  // #647 S8 (PR 4): the gesture session is the hook's, and a workspace switch ends it there. Both
+  // rows are guards: before PR 4 the lifecycle hook did this through the refs it was handed.
+  it('a workspace switch ends a canvas-owned gesture: the capture flag is off and the next wheel starts a new session', () => {
+    const mounted = mountGestures({ withNode: true })
+    const nodeTarget = mounted.nodeTarget as HTMLElement
+
+    mounted.wheel(mounted.canvas, { deltaX: 100, timeStamp: 100 })
+    expect(mounted.result().isCanvasWheelGestureCaptureActive).toBe(true)
+
+    mounted.rerender({ workspaceId: 'workspace-2' })
+
+    expect(mounted.result().isCanvasWheelGestureCaptureActive).toBe(false)
+    // 16 ms after the last event, the gap has not passed: a session that survived the switch would
+    // still own this wheel and pan the canvas. A new session routes it to the window it landed on.
+    const afterSwitch = mounted.wheel(nodeTarget, { deltaX: 100, timeStamp: 116 })
+
+    expect(mounted.setViewport).toHaveBeenCalledTimes(1)
+    expect(afterSwitch.preventDefault).not.toHaveBeenCalled()
+    expect(mounted.camera().x).toBe(-50)
+  })
+
+  it('a switch keeps the detected input mode: the modality belongs to the device, not to a workspace', () => {
+    const mounted = mountGestures({ inputMode: 'auto', wheelBehavior: 'zoom' })
+
+    dispatchGesture(mounted.canvas, 'gesturestart', { scale: 1, timeStamp: 100 })
+    expect(mounted.result().detectedCanvasInputMode).toBe('trackpad')
+
+    mounted.rerender({ workspaceId: 'workspace-2' })
+
+    expect(mounted.result().detectedCanvasInputMode).toBe('trackpad')
+  })
+
+  it('a fixed input-mode setting resets the detector and the detected mode', () => {
+    const mounted = mountGestures({ inputMode: 'auto', wheelBehavior: 'zoom' })
+    expect(mounted.result().detectedCanvasInputMode).toBe('mouse')
+
+    dispatchGesture(mounted.canvas, 'gesturestart', { scale: 1, timeStamp: 100 })
+    expect(mounted.result().detectedCanvasInputMode).toBe('trackpad')
+
+    mounted.rerender({ inputMode: 'mouse' })
+    expect(mounted.result().detectedCanvasInputMode).toBe('mouse')
+
+    mounted.rerender({ inputMode: 'trackpad' })
+    expect(mounted.result().detectedCanvasInputMode).toBe('trackpad')
+
+    // Back to auto: the detected mode is where the fixed setting left it, not a stale detection.
+    mounted.rerender({ inputMode: 'auto' })
+    expect(mounted.result().detectedCanvasInputMode).toBe('trackpad')
+    mounted.rerender({ inputMode: 'mouse' })
+    mounted.rerender({ inputMode: 'auto' })
+    expect(mounted.result().detectedCanvasInputMode).toBe('mouse')
+  })
+
+  // The detector is the hook's: a wheel it cannot classify (one small single-axis pixel event)
+  // keeps the mode it holds, so what the mode starts as, and what a fixed setting left in the
+  // detector, is read off that event.
+  it('auto starts as a mouse: an event the detector cannot classify keeps it', () => {
+    const mounted = mountGestures({ inputMode: 'auto', wheelBehavior: 'zoom' })
+
+    mounted.wheel(mounted.canvas, { deltaX: 0, deltaY: 3, timeStamp: 1000 })
+
+    expect(mounted.result().detectedCanvasInputMode).toBe('mouse')
+  })
+
+  it('a fixed setting leaves its mode in the detector, which the next auto events read', () => {
+    const trackpad = mountGestures({ inputMode: 'auto', wheelBehavior: 'zoom' })
+    trackpad.rerender({ inputMode: 'trackpad' })
+    trackpad.rerender({ inputMode: 'auto' })
+    trackpad.wheel(trackpad.canvas, { deltaX: 0, deltaY: 3, timeStamp: 1000 })
+    expect(trackpad.result().detectedCanvasInputMode).toBe('trackpad')
+
+    const mouse = mountGestures({ inputMode: 'auto', wheelBehavior: 'zoom' })
+    mouse.rerender({ inputMode: 'mouse' })
+    mouse.rerender({ inputMode: 'auto' })
+    mouse.wheel(mouse.canvas, { deltaX: 0, deltaY: 3, timeStamp: 1000 })
+    expect(mouse.result().detectedCanvasInputMode).toBe('mouse')
+  })
+
+  // #647 S8: the camera is React Flow's. A navigation animation moves it between events, and a
+  // gesture that starts then continues from the camera on screen
+  // (docs/ui/VIEWPORT_NAVIGATION_STANDARD.md section 4.1, invariant 2).
+  describe('reads the camera React Flow shows when the event arrives', () => {
+    it('pans from the camera an animation moved', () => {
+      const mounted = mountGestures()
+
+      mounted.moveCamera({ x: -300, y: 0, zoom: 1 })
+      mounted.wheel(mounted.canvas, { deltaX: 100 })
+
+      expect(mounted.setViewport).toHaveBeenCalledTimes(1)
+      expect(mounted.setViewport).toHaveBeenCalledWith({ x: -350, y: 0, zoom: 1 }, { duration: 0 })
+    })
+
+    it('zooms from the camera an animation moved, anchored at the pointer', () => {
+      const mounted = mountGestures()
+      const camera = { x: -300, y: -40, zoom: 0.8 }
+      const event = { deltaY: -10, ctrlKey: true, clientX: 100, clientY: 50 }
+
+      mounted.moveCamera(camera)
+      mounted.wheel(mounted.canvas, event)
+
+      expect(mounted.setViewport).toHaveBeenCalledTimes(1)
+      const zoom = camera.zoom * Math.pow(2, resolveWheelZoomDelta(event as WheelEvent))
+      const [viewport] = mounted.setViewport.mock.calls[0] as [Camera]
+      expect(viewport.zoom).toBeCloseTo(zoom, 6)
+      // The flow point under the pointer before the zoom stays under it after.
+      const flowX = (event.clientX - camera.x) / camera.zoom
+      const flowY = (event.clientY - camera.y) / camera.zoom
+      expect(viewport.x).toBeCloseTo(event.clientX - flowX * zoom, 6)
+      expect(viewport.y).toBeCloseTo(event.clientY - flowY * zoom, 6)
+    })
+
+    it('starts a Safari pinch from the camera an animation moved', () => {
+      const mounted = mountGestures({ inputMode: 'auto', wheelBehavior: 'zoom' })
+
+      mounted.moveCamera({ x: -300, y: 0, zoom: 1 })
+      dispatchGesture(mounted.canvas, 'gesturestart', {
+        scale: 1,
+        clientX: 100,
+        clientY: 50,
+        timeStamp: 100,
+      })
+      dispatchGesture(mounted.canvas, 'gesturechange', {
+        scale: 2,
+        clientX: 100,
+        clientY: 50,
+        timeStamp: 120,
       })
 
-      useEffect(() => {
-        handlerRef.current = handleCanvasWheelCapture
-        storeRef.current = store
-      }, [handleCanvasWheelCapture, store])
-
-      return (
-        <div
-          ref={node => {
-            canvasRef.current = node
-          }}
-        />
+      // The flow point (400, 50) was under the pointer; it stays there at zoom 2.
+      expect(mounted.setViewport).toHaveBeenCalledWith(
+        { x: -700, y: -50, zoom: 2 },
+        { duration: 0 },
       )
-    }
+    })
 
-    render(
-      <ReactFlowProvider>
-        <TestHarness />
-      </ReactFlowProvider>,
-    )
+    it('compares a pinch change with the zoom React Flow shows', () => {
+      const mounted = mountGestures({ inputMode: 'auto', wheelBehavior: 'zoom' })
 
-    const target = canvasRef.current
-    const wheelHandler = handlerRef.current
-    expect(target).not.toBeNull()
-    expect(wheelHandler).toBeTypeOf('function')
+      dispatchGesture(mounted.canvas, 'gesturestart', { scale: 1, timeStamp: 100 })
+      mounted.moveCamera({ x: 0, y: 0, zoom: 2 })
+      const change = dispatchGesture(mounted.canvas, 'gesturechange', {
+        scale: 2,
+        timeStamp: 120,
+      })
 
-    const dispatchWheel = (timeStamp: number): void => {
-      wheelHandler?.({
-        deltaX: 80,
-        deltaY: 0,
-        deltaMode: 0,
-        altKey: false,
-        ctrlKey: false,
-        metaKey: false,
-        shiftKey: false,
-        timeStamp,
-        clientX: 0,
-        clientY: 0,
-        target,
-        preventDefault: vi.fn(),
-        stopPropagation: vi.fn(),
-      } as unknown as WheelEvent)
-    }
+      // The pinch asks for zoom 2, which is where the camera already is: nothing to write.
+      expect(mounted.setViewport).not.toHaveBeenCalled()
+      expect(change.defaultPrevented).toBe(true)
+    })
 
-    dispatchWheel(100)
-    expect(selectViewportInteractionActive(storeRef.current?.getState())).toBe(true)
+    it('chains consecutive events without a copy: each event starts where the last ended', () => {
+      const mounted = mountGestures()
 
-    await vi.advanceTimersByTimeAsync(150)
-    expect(selectViewportInteractionActive(storeRef.current?.getState())).toBe(true)
+      mounted.wheel(mounted.canvas, { deltaX: 100, timeStamp: 100 })
+      mounted.wheel(mounted.canvas, { deltaX: 100, timeStamp: 116 })
+      mounted.wheel(mounted.canvas, { deltaX: 100, timeStamp: 132 })
 
-    dispatchWheel(260)
-    await vi.advanceTimersByTimeAsync(150)
-    expect(selectViewportInteractionActive(storeRef.current?.getState())).toBe(true)
+      expect(mounted.setViewport.mock.calls.map(([viewport]) => viewport.x)).toEqual([
+        -50, -100, -150,
+      ])
+      expect(mounted.camera()).toEqual({ x: -150, y: 0, zoom: 1 })
+    })
 
-    await vi.advanceTimersByTimeAsync(VIEWPORT_INTERACTION_SETTLE_MS)
-    expect(selectViewportInteractionActive(storeRef.current?.getState())).toBe(false)
+    // a pinch reads React Flow's camera at its start, then scales that camera;
+    // each change is relative to the start, so several changes do not compound, and the flow point
+    // first under the fingers follows them.
+    it('scales a pinch from the camera at its start across several changes', () => {
+      const mounted = mountGestures({ inputMode: 'auto', wheelBehavior: 'zoom' })
+
+      dispatchGesture(mounted.canvas, 'gesturestart', { scale: 1, clientX: 100, clientY: 50 })
+      dispatchGesture(mounted.canvas, 'gesturechange', { scale: 1.2, clientX: 100, clientY: 50 })
+      dispatchGesture(mounted.canvas, 'gesturechange', { scale: 1.5, clientX: 120, clientY: 50 })
+
+      // The flow point (100, 50) was under the fingers at the start; at zoom 1.5 it sits under them
+      // where they are now (120, 50).
+      expect(mounted.camera()).toEqual({ x: 120 - 100 * 1.5, y: 50 - 50 * 1.5, zoom: 1.5 })
+    })
+
+    // consecutive events of different kinds chain too; a pan divides its delta
+    // by the zoom the previous zoom event left in React Flow's store.
+    it('pans after a zoom by the zoom React Flow shows', () => {
+      const mounted = mountGestures()
+
+      mounted.wheel(mounted.canvas, { deltaY: -50, ctrlKey: true, timeStamp: 100 })
+      const zoomed = mounted.camera()
+      mounted.wheel(mounted.canvas, { deltaX: 100, timeStamp: 400 })
+
+      expect(zoomed.zoom).not.toBe(1)
+      expect(mounted.camera().x).toBeCloseTo(zoomed.x - 50 / zoomed.zoom, 6)
+    })
   })
 })

@@ -1,5 +1,5 @@
+import { useLayoutEffect } from 'react'
 import type { Node } from '@xyflow/react'
-import type { UpdateTaskStatus } from '../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/types'
 import { vi } from 'vitest'
 import { DEFAULT_AGENT_SETTINGS } from '../../src/contexts/settings/domain/agentSettings'
 import { useWorkspaceCanvasNodeDeleteConfirmation } from '../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useNodeDeleteConfirmation'
@@ -15,6 +15,7 @@ import {
 } from '../../src/contexts/workspace/presentation/renderer/store/canvasStoreContext'
 import type {
   TaskAgentSessionRecord,
+  TaskRuntimeStatus,
   TerminalNodeData,
   WorkspaceSpaceState,
 } from '../../src/contexts/workspace/presentation/renderer/types'
@@ -26,7 +27,8 @@ import {
   taskNode,
   WORKSPACE_A,
 } from './agentRuntimeHarness'
-import { replaceWorkspaceNodes } from '../../src/contexts/workspace/presentation/renderer/store/workspaceDocumentCommands'
+import { setDocumentNodes } from './documentNodes'
+import { writerPin } from './stableNodeWriter'
 
 export interface TaskPatch {
   title?: string
@@ -182,15 +184,19 @@ export const LAUNCHED = {
   managedClaudeLifecycle: undefined,
 }
 const EMPTY_TAGS: string[] = []
-const METRICS = { fontSize: 13 }
+// One function for every render: a callback that lists them is rebuilt only for its own reasons.
+const readTaskSettings = () => DEFAULT_AGENT_SETTINGS
+const readNoCalibration = () => null
 
 type Documents = Parameters<typeof renderInTwoWorkspaces>[1]
 
 /**
- * `stable` hands the hook writers that keep their identity across a switch, and write through the
- * node store of the latest render: only the reader then changes with the workspace, so a reader
- * missing from a dependency list shows. A case that follows a write across a switch passes `false`:
- * the writers of the render that made the callback write the workspace of that render.
+ * `stable` pins the writer that the hook takes from context (the spec mocks `useCanvasNodeWriter`):
+ * one writer for the whole test, which writes through the writer of the latest render. Only the
+ * reader or the commands under test can then make a callback follow the workspace that is shown,
+ * so a reader missing from a dependency list shows. A case that follows a write across a switch
+ * passes `false`: the writer of the render that made the callback writes the workspace of that
+ * render.
  */
 export interface RenderOptions {
   stable?: boolean
@@ -201,7 +207,7 @@ export function taskRefs() {
     run: recordingRef<(nodeId: string) => Promise<void>>(),
     resume: recordingRef<(taskNodeId: string, recordId: string) => Promise<void>>(),
     remove: recordingRef<(taskNodeId: string, recordId: string) => void>(),
-    status: recordingRef<UpdateTaskStatus>(),
+    status: recordingRef<(nodeId: string, status: TaskRuntimeStatus) => void>(),
     title: recordingRef<(nodeId: string, title: string) => void>(),
     requirement: recordingRef<(nodeId: string, requirement: string) => void>(),
   }
@@ -214,42 +220,44 @@ export function taskRefs() {
 function createAgentNodeInA() {
   return vi.fn(async () => {
     const created = agentNode('created-agent')
-    replaceWorkspaceNodes(WORKSPACE_A, [...documentOf(WORKSPACE_A).nodes, created])
+    setDocumentNodes(WORKSPACE_A, [...documentOf(WORKSPACE_A).nodes, created])
     return created
   })
 }
 
 /**
  * The task actions, wired as the canvas wires them. Every callback the hook is called with keeps
- * its identity across a switch, so the reader's place in the dependency lists is observable.
+ * its identity across a switch, so the reader's place in the dependency lists is observable. The
+ * function of each render is recorded in `refs`, so a case can call the one a render of workspace A
+ * made after a switch.
  */
 export function renderTaskActions(documents?: Documents, { stable = true }: RenderOptions = {}) {
+  writerPin.stable = stable
   const refs = taskRefs()
   const launchAgentInNode = vi.fn(async () => undefined)
   const createNodeForSession = createAgentNodeInA()
   const buildAgentNodeTitle = (provider: string, label: string | null) => `${provider}:${label}`
-  const rendered = renderInTwoWorkspaces(
-    ({ nodeStore, stableSetNodes, stableUpdateCanvasDocument }) =>
-      useWorkspaceCanvasTaskActions({
-        updateCanvasDocument: stable ? stableUpdateCanvasDocument : nodeStore.updateCanvasDocument,
-        setNodes: stable ? stableSetNodes : nodeStore.setNodes,
-        createNodeForSession,
-        buildAgentNodeTitle,
-        launchAgentInNode,
-        agentSettings: DEFAULT_AGENT_SETTINGS,
-        workspaceId: 'workspace',
-        workspacePath: '/repo',
-        taskTagOptions: EMPTY_TAGS,
-        terminalDisplayMetrics: METRICS,
-        runTaskAgentRef: refs.run.ref,
-        resumeTaskAgentSessionRef: refs.resume.ref,
-        removeTaskAgentSessionRecordRef: refs.remove.ref,
-        updateTaskStatusRef: refs.status.ref,
-        quickUpdateTaskTitleRef: refs.title.ref,
-        quickUpdateTaskRequirementRef: refs.requirement.ref,
-      }),
-    documents,
-  )
+  const rendered = renderInTwoWorkspaces(() => {
+    const actions = useWorkspaceCanvasTaskActions({
+      readAgentSettings: readTaskSettings,
+      readTerminalDisplayCalibration: readNoCalibration,
+      createNodeForSession,
+      buildAgentNodeTitle,
+      launchAgentInNode,
+      workspaceId: 'workspace',
+      workspacePath: '/repo',
+      taskTagOptions: EMPTY_TAGS,
+    })
+    useLayoutEffect(() => {
+      refs.run.ref.current = actions.runTaskAgent
+      refs.resume.ref.current = actions.resumeTaskAgentSession
+      refs.remove.ref.current = actions.removeTaskAgentSessionRecord
+      refs.status.ref.current = actions.updateTaskStatus
+      refs.title.ref.current = actions.quickUpdateTaskTitle
+      refs.requirement.ref.current = actions.quickUpdateTaskRequirement
+    }, [actions])
+    return actions
+  }, documents)
   return { ...rendered, refs, launchAgentInNode, createNodeForSession }
 }
 
@@ -269,56 +277,47 @@ const ROLE_SETTINGS = {
 }
 
 // One function for every render: a callback that lists it is rebuilt only for its own reasons.
+const readRoleSettings = () => ROLE_SETTINGS
 const buildRoleAgentTitle = (provider: string, label: string | null) => `${provider}:${label}`
 
 export function renderRoleActions(documents?: Documents, { stable = true }: RenderOptions = {}) {
+  // The writer is the provider's, from `useCanvasNodeWriter`: the spec mocks it, and `stable` pins it.
+  writerPin.stable = stable
   const run = recordingRef<(nodeId: string, input?: string) => Promise<void>>()
   const createNodeForSession = createAgentNodeInA()
   const appendRoleRunRecord = vi.fn()
   // As the node store's creator does: the role node joins the nodes of workspace A.
   const createRoleNode = vi.fn(() => {
     const created = roleNode('created-role')
-    replaceWorkspaceNodes(WORKSPACE_A, [...documentOf(WORKSPACE_A).nodes, created])
+    setDocumentNodes(WORKSPACE_A, [...documentOf(WORKSPACE_A).nodes, created])
     return created
   })
   const onShowMessage = vi.fn()
-  const updateRoleProvider = vi.fn()
   const updateRoleInput = vi.fn()
-  const actionRefs = {
-    runRoleRef: run.ref,
-    updateRoleProviderRef: { current: vi.fn() },
-    updateRoleInputRef: { current: vi.fn() },
-  } as never
-  const rendered = renderInTwoWorkspaces(
-    ({ nodeStore, stableSetNodes, stableUpdateCanvasDocument }) => {
-      // The reader is made by the role UI and handed to the actions, as the canvas wires them.
-      const readDocument = useReadCanvasDocument()
-      return {
-        ui: useCanvasUiCommands(),
-        readUi: useReadCanvasUi(),
-        roles: useWorkspaceCanvasRoleActions({
-          workspaceId: 'workspace',
-          workspacePath: '/repo',
-          agentSettings: ROLE_SETTINGS,
-          readDocument,
-          setNodes: stable ? stableSetNodes : nodeStore.setNodes,
-          updateCanvasDocument: stable
-            ? stableUpdateCanvasDocument
-            : nodeStore.updateCanvasDocument,
-          onShowMessage,
-          standardWindowSizeBucket: 'regular',
-          createRoleNode,
-          createNodeForSession,
-          updateRoleProvider,
-          updateRoleInput,
-          appendRoleRunRecord,
-          actionRefs,
-          buildAgentNodeTitle: buildRoleAgentTitle,
-        }),
-      }
-    },
-    documents,
-  )
+  const rendered = renderInTwoWorkspaces(() => {
+    // The reader is made by the role UI and handed to the actions, as the canvas wires them.
+    const readDocument = useReadCanvasDocument()
+    const roles = useWorkspaceCanvasRoleActions({
+      workspaceId: 'workspace',
+      workspacePath: '/repo',
+      agentSettings: ROLE_SETTINGS,
+      readAgentSettings: readRoleSettings,
+      readDocument,
+      onShowMessage,
+      standardWindowSizeBucket: 'regular',
+      createRoleNode,
+      createNodeForSession,
+      updateRoleInput,
+      appendRoleRunRecord,
+      buildAgentNodeTitle: buildRoleAgentTitle,
+    })
+    // What the canvas hands to its commands (S7, PR 6): the function of each render is recorded,
+    // so a case can call the one a render of workspace A made after a switch.
+    useLayoutEffect(() => {
+      run.ref.current = roles.runRole
+    }, [roles.runRole])
+    return { ui: useCanvasUiCommands(), readUi: useReadCanvasUi(), roles }
+  }, documents)
   return {
     ...rendered,
     run,
@@ -330,24 +329,24 @@ export function renderRoleActions(documents?: Documents, { stable = true }: Rend
 }
 
 export function renderEditor(documents?: Documents, { stable = true }: RenderOptions = {}) {
+  writerPin.stable = stable
   const open = recordingRef<(nodeId: string) => void>()
-  const rendered = renderInTwoWorkspaces(
-    ({ nodeStore, stableSetNodes }) => ({
-      readUi: useReadCanvasUi(),
-      ui: useCanvasUiCommands(),
-      editor: useWorkspaceCanvasTaskEditor({
-        setNodes: stable ? stableSetNodes : nodeStore.setNodes,
-        suggestTaskTitle: vi.fn(),
-        taskTagOptions: EMPTY_TAGS,
-        openTaskEditorRef: open.ref,
-      }),
-    }),
-    documents,
-  )
+  const rendered = renderInTwoWorkspaces(() => {
+    const editor = useWorkspaceCanvasTaskEditor({
+      suggestTaskTitle: vi.fn(),
+      taskTagOptions: EMPTY_TAGS,
+    })
+    // What the canvas hands to its commands (S7, PR 7): the function of each render is recorded.
+    useLayoutEffect(() => {
+      open.ref.current = editor.openTaskEditor
+    }, [editor.openTaskEditor])
+    return { readUi: useReadCanvasUi(), ui: useCanvasUiCommands(), editor }
+  }, documents)
   return { ...rendered, open }
 }
 
 export function renderCreation(documents?: Documents, { stable = true }: RenderOptions = {}) {
+  writerPin.stable = stable
   const createdTask = taskNodeWith('created-task')
   const createTaskNode = vi.fn(() => createdTask)
   // The node store's creator adds the task to the document before it returns it, and the Space
@@ -357,10 +356,9 @@ export function renderCreation(documents?: Documents, { stable = true }: RenderO
     a: { ...documents?.a, nodes: [...(documents?.a?.nodes ?? []), createdTask] },
   }
   const rendered = renderInTwoWorkspaces(
-    ({ nodeStore, stableUpdateCanvasDocument }) =>
+    () =>
       useWorkspaceCanvasTaskNodeCreation({
         workspaceId: 'workspace',
-        updateCanvasDocument: stable ? stableUpdateCanvasDocument : nodeStore.updateCanvasDocument,
         standardWindowSizeBucket: 'regular',
         createTaskNode,
       }),
@@ -370,18 +368,18 @@ export function renderCreation(documents?: Documents, { stable = true }: RenderO
 }
 
 export function renderConfirmation(documents?: Documents) {
+  writerPin.stable = true
   const requestNodeDelete = recordingRef<(nodeIds: readonly string[]) => void>()
   const closeNode = vi.fn(async () => undefined)
-  const rendered = renderInTwoWorkspaces(
-    () => ({
-      readUi: useReadCanvasUi(),
-      confirmation: useWorkspaceCanvasNodeDeleteConfirmation({
-        closeNode,
-        requestNodeDeleteRef: requestNodeDelete.ref,
-      }),
-    }),
-    documents,
-  )
+  const rendered = renderInTwoWorkspaces(() => {
+    const confirmation = useWorkspaceCanvasNodeDeleteConfirmation({ closeNode })
+    // What the canvas hands to its commands (S7, PR 4): the function of each render is recorded,
+    // so a case can call the one a render of workspace A made after a switch.
+    useLayoutEffect(() => {
+      requestNodeDelete.ref.current = confirmation.requestNodeDelete
+    }, [confirmation.requestNodeDelete])
+    return { readUi: useReadCanvasUi(), confirmation }
+  }, documents)
   return { ...rendered, requestNodeDelete, closeNode }
 }
 
@@ -390,34 +388,25 @@ export function renderConfirmation(documents?: Documents) {
  * actions. Everything else it is given keeps its identity across a switch.
  */
 export function renderRoleUi(documents?: Documents) {
+  writerPin.stable = true
   const createRoleNode = vi.fn(() => roleNode('created-role'))
   const nodeStore = {
     createRoleNode,
     createNodeForSession: createAgentNodeInA(),
-    updateRoleProvider: vi.fn(),
     updateRoleInput: vi.fn(),
     appendRoleRunRecord: vi.fn(),
   }
   const agentSupport = { buildAgentNodeTitle: () => 'Agent' }
-  const actionRefs = {
-    runRoleRef: { current: vi.fn() },
-    updateRoleProviderRef: { current: vi.fn() },
-    updateRoleInputRef: { current: vi.fn() },
-  } as never
   const rendered = renderInTwoWorkspaces(
-    ({ stableSetNodes, stableUpdateCanvasDocument }) => ({
+    () => ({
       ui: useCanvasUiCommands(),
       roleUi: useWorkspaceCanvasRoleUi({
         workspaceId: 'workspace',
         workspacePath: '/repo',
         agentSettings: ROLE_SETTINGS,
-        nodeStore: {
-          ...nodeStore,
-          setNodes: stableSetNodes,
-          updateCanvasDocument: stableUpdateCanvasDocument,
-        },
+        readAgentSettings: readRoleSettings,
+        nodeStore,
         agentSupport,
-        actionRefs,
       }),
     }),
     documents,

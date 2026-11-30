@@ -70,11 +70,6 @@ function createHarness(options: {
     nodes: [initialNode],
   })
   const { nodesRef } = storeBackedChannelsOf(CANVAS_STORE_TEST_WORKSPACE_ID)
-  const setNodes = vi.fn(
-    (updater: (nodes: Node<TerminalNodeData>[]) => Node<TerminalNodeData>[]) => {
-      nodesRef.current = updater(nodesRef.current)
-    },
-  )
   const reexecAgent = vi.fn(async (input: { sessionId: string }) => ({
     sessionId: input.sessionId,
     operationId: 'operation-1',
@@ -93,7 +88,6 @@ function createHarness(options: {
   const hook = renderHook(
     () =>
       useTerminalAgentSessionActions({
-        setNodes,
         onShowMessage,
       }),
     { wrapper: CanvasStoreTestProvider },

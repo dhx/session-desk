@@ -1,8 +1,9 @@
-import type { Edge, Node, ReactFlowInstance, Viewport } from '@xyflow/react'
+import type { Edge, Node, ReactFlowInstance } from '@xyflow/react'
 import type { AgentSettings } from '@contexts/settings/domain/agentSettings'
 import type { TerminalNodeData } from '../../../types'
-import type { WorkspaceCanvasActionRefs } from './useActionRefs'
 import { useWorkspaceCanvasLifecycle } from './useLifecycle'
+import { useFocusTargetZoomPreview } from './useFocusTargetZoomPreview'
+import { useCanvasViewportCommit } from './useCanvasViewportCommit'
 import { useWorkspaceCanvasState } from './useCanvasState'
 import { useWorkspaceCanvasViewportNavigation } from './useViewportNavigation'
 import { useWorkspaceCanvasCreationActivation } from './useCreationActivation'
@@ -11,7 +12,6 @@ export function useWorkspaceCanvasLifecycleBindings({
   workspaceId,
   canvasState,
   reactFlow,
-  viewport,
   agentSettings,
   focusSpaceId,
   focusNodeId,
@@ -21,13 +21,12 @@ export function useWorkspaceCanvasLifecycleBindings({
   focusSpaceInViewport,
   nodes,
   isFocusNodeTargetZoomPreviewing,
-  requestNodeDeleteRef,
+  requestNodeDelete,
 }: {
   workspaceId: string
   canvasState: ReturnType<typeof useWorkspaceCanvasState>
   reactFlow: ReactFlowInstance<Node<TerminalNodeData>, Edge>
-  viewport: Viewport
-  agentSettings: Pick<AgentSettings, 'canvasInputMode' | 'focusNodeTargetZoom'>
+  agentSettings: Pick<AgentSettings, 'focusNodeTargetZoom'>
   focusSpaceId?: string | null
   focusNodeId?: string | null
   focusNodeInput?: boolean
@@ -36,14 +35,13 @@ export function useWorkspaceCanvasLifecycleBindings({
   focusSpaceInViewport: (spaceId: string) => boolean
   nodes: Node<TerminalNodeData>[]
   isFocusNodeTargetZoomPreviewing: boolean
-  requestNodeDeleteRef: WorkspaceCanvasActionRefs['requestNodeDeleteRef']
+  requestNodeDelete: (nodeIds: readonly string[]) => void
 }): void {
   useWorkspaceCanvasCreationActivation({ workspaceId, canvasRef: canvasState.canvasRef })
+  useCanvasViewportCommit({ suspended: isFocusNodeTargetZoomPreviewing })
   useWorkspaceCanvasViewportNavigation({
     canvasRef: canvasState.canvasRef,
     workspaceId,
-    persistedViewport: viewport,
-    restoredViewportWorkspaceIdRef: canvasState.restoredViewportWorkspaceIdRef,
     reactFlow,
     focusNodeId,
     focusNodeInput,
@@ -58,18 +56,13 @@ export function useWorkspaceCanvasLifecycleBindings({
   useWorkspaceCanvasLifecycle({
     workspaceId,
     selectionDraftRef: canvasState.selectionDraftRef,
-    trackpadGestureLockRef: canvasState.trackpadGestureLockRef,
-    setIsCanvasWheelGestureCaptureActive: canvasState.setIsCanvasWheelGestureCaptureActive,
-    reactFlow,
-    viewport,
-    viewportRef: canvasState.viewportRef,
-    canvasInputModeSetting: agentSettings.canvasInputMode,
-    inputModalityStateRef: canvasState.inputModalityStateRef,
-    setDetectedCanvasInputMode: canvasState.setDetectedCanvasInputMode,
     isShiftPressedRef: canvasState.isShiftPressedRef,
     setIsShiftPressed: canvasState.setIsShiftPressed,
-    requestNodeDeleteRef,
+    requestNodeDelete,
+  })
+  useFocusTargetZoomPreview({
+    reactFlow,
     focusNodeTargetZoom: agentSettings.focusNodeTargetZoom,
-    isFocusNodeTargetZoomPreviewing,
+    isPreviewing: isFocusNodeTargetZoomPreviewing,
   })
 }

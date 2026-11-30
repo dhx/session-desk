@@ -1,49 +1,28 @@
-import type { MutableRefObject, ReactElement } from 'react'
+import type { ReactElement } from 'react'
 import { useStore, type Node } from '@xyflow/react'
 import { TaskNode } from '../TaskNode'
 import { resolveTaskExecutionContext } from '@contexts/session/application/resolveTaskExecutionContext'
-import type { NodeFrame, TerminalNodeData } from '../../types'
+import type { TerminalNodeData } from '../../types'
 import { useReadCanvasDocument } from '../../store/canvasStoreContext'
 import type { LabelColor } from '@shared/types/labelColor'
-import type { QuickUpdateTaskRequirement, QuickUpdateTaskTitle, UpdateTaskStatus } from './types'
 import { resolveAgentDisplayTitle } from '../../utils/agentTitle'
+import { useCanvasNodeCommands } from './nodeTypes.context'
 
 export function WorkspaceCanvasTaskNodeType({
   data,
   id,
   nodePosition,
   workspacePath,
-  selectNode,
-  resizeNodeRef,
-  normalizeViewportForTerminalInteractionRef,
-  requestNodeDeleteRef,
-  openTaskEditorRef,
-  quickUpdateTaskTitleRef,
-  quickUpdateTaskRequirementRef,
-  runTaskAgentRef,
-  resumeTaskAgentSessionRef,
-  removeTaskAgentSessionRecordRef,
-  updateTaskStatusRef,
 }: {
   data: TerminalNodeData
   id: string
   nodePosition: { x: number; y: number }
   workspacePath: string
-  selectNode: (nodeId: string, options?: { toggle?: boolean }) => void
-  resizeNodeRef: MutableRefObject<(nodeId: string, desiredFrame: NodeFrame) => void>
-  normalizeViewportForTerminalInteractionRef: MutableRefObject<(nodeId: string) => void>
-  requestNodeDeleteRef: MutableRefObject<(nodeIds: readonly string[]) => void>
-  openTaskEditorRef: MutableRefObject<(nodeId: string) => void>
-  quickUpdateTaskTitleRef: MutableRefObject<QuickUpdateTaskTitle>
-  quickUpdateTaskRequirementRef: MutableRefObject<QuickUpdateTaskRequirement>
-  runTaskAgentRef: MutableRefObject<(nodeId: string) => Promise<void>>
-  resumeTaskAgentSessionRef: MutableRefObject<
-    (taskNodeId: string, recordId: string) => Promise<void>
-  >
-  removeTaskAgentSessionRecordRef: MutableRefObject<(taskNodeId: string, recordId: string) => void>
-  updateTaskStatusRef: MutableRefObject<UpdateTaskStatus>
 }): ReactElement | null {
   const readDocument = useReadCanvasDocument()
+  const commands = useCanvasNodeCommands()
+  const windowCommands = commands.window
+  const taskCommands = commands.task
   const linkedAgentNodeId = data.task?.linkedAgentNodeId ?? null
   const labelColor =
     (data as TerminalNodeData & { effectiveLabelColor?: LabelColor | null }).effectiveLabelColor ??
@@ -113,45 +92,45 @@ export function WorkspaceCanvasTaskNodeType({
       width={data.width}
       height={data.height}
       onClose={() => {
-        requestNodeDeleteRef.current([id])
+        windowCommands.requestDelete([id])
       }}
       onOpenEditor={() => {
-        openTaskEditorRef.current(id)
+        taskCommands.openEditor(id)
       }}
       onQuickTitleSave={title => {
-        quickUpdateTaskTitleRef.current(id, title)
+        taskCommands.updateTitle(id, title)
       }}
       onQuickRequirementSave={requirement => {
-        quickUpdateTaskRequirementRef.current(id, requirement)
+        taskCommands.updateRequirement(id, requirement)
       }}
       onRunAgent={() => {
-        void runTaskAgentRef.current(id)
+        void taskCommands.runAgent(id)
       }}
-      onResize={frame => resizeNodeRef.current(id, frame)}
+      onResize={frame => windowCommands.resize(id, frame)}
       onStatusChange={status => {
-        updateTaskStatusRef.current(id, status)
+        taskCommands.updateStatus(id, status)
       }}
       onResumeAgentSession={recordId => {
-        void resumeTaskAgentSessionRef.current(id, recordId)
+        void taskCommands.resumeAgentSession(id, recordId)
       }}
       onRemoveAgentSessionRecord={recordId => {
-        removeTaskAgentSessionRecordRef.current(id, recordId)
+        taskCommands.removeAgentSessionRecord(id, recordId)
       }}
       onInteractionStart={options => {
         if (options?.selectNode !== false) {
           if (options?.shiftKey === true) {
-            selectNode(id, { toggle: true })
+            windowCommands.select(id, { toggle: true })
             return
           }
 
-          selectNode(id)
+          windowCommands.select(id)
         }
 
         if (options?.normalizeViewport === false) {
           return
         }
 
-        normalizeViewportForTerminalInteractionRef.current(id)
+        windowCommands.focusForInteraction(id)
       }}
     />
   )

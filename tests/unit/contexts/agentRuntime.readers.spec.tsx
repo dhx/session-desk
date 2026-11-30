@@ -2,16 +2,14 @@ import { act } from '@testing-library/react'
 import type { Node } from '@xyflow/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentSessionSummary } from '../../../src/shared/contracts/dto'
-import {
-  useWorkspaceCanvasActionRefs,
-  useWorkspaceCanvasSyncActionRefs,
-} from '../../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useActionRefs'
+import { useCanvasFocusForInteraction } from '../../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useCanvasFocusForInteraction'
+import { DEFAULT_AGENT_SETTINGS } from '../../../src/contexts/settings/domain/agentSettings'
 import { useWorkspaceCanvasAgentLastMessageCopy } from '../../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useAgentLastMessageToNote'
 import { useAgentNodeSessionControls } from '../../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useAgentNodeSessionControls'
 import { useAgentNodeSessionSwitch } from '../../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useAgentNodeSessionSwitch'
 import { useTerminalAgentSessionActions } from '../../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useTerminalAgentSessionActions'
 import { useAppStore } from '../../../src/app/renderer/shell/store/useAppStore'
-import { replaceWorkspaceNodes } from '../../../src/contexts/workspace/presentation/renderer/store/workspaceDocumentCommands'
+
 import type { TerminalNodeData } from '../../../src/contexts/workspace/presentation/renderer/types'
 import {
   agentNode,
@@ -25,6 +23,7 @@ import {
   WORKSPACE_B as B,
 } from '../../support/agentRuntimeHarness'
 import { pixelNode } from './workspacePixelLayer.fixtures'
+import { setDocumentNodes } from '../../support/documentNodes'
 
 // The agent session controls, the session switch, the last message copy, the terminal agent
 // session actions and the viewport normalisation read the committed nodes of the workspace whose
@@ -59,6 +58,23 @@ vi.mock(
     }
   },
 )
+// The writer is the provider's, and it changes with the workspace. Unless a case turns it off, the
+// hooks get one writer for the whole test (`stable`), which writes through the writer of the latest
+// render, so that a switch cannot rebuild a callback through it and hide a reader that is missing
+// from a dependency list.
+const writerPin = vi.hoisted(() => ({ stable: true }))
+vi.mock(
+  '../../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useCanvasNodeWriter',
+  async importOriginal => {
+    const { mockStableNodeWriter } = await import('../../support/stableNodeWriter')
+    return mockStableNodeWriter(
+      await importOriginal<
+        typeof import('../../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useCanvasNodeWriter')
+      >(),
+      () => writerPin.stable,
+    )
+  },
+)
 // `t` keeps its identity, as in the app: a new one on every render would rebuild a callback that
 // lists it and hide a reader that is missing from the same list.
 const translation = vi.hoisted(() => ({ t: (key: string) => key }))
@@ -66,6 +82,7 @@ vi.mock('@app/renderer/i18n', () => ({ useTranslation: () => translation }))
 
 beforeEach(() => {
   firstRender.values.clear()
+  writerPin.stable = true
 })
 
 afterEach(() => {
@@ -75,9 +92,9 @@ afterEach(() => {
 describe('the agent session controls', () => {
   // `stable` pins the reader's place in the dependency list: the writer then keeps its identity.
   function renderControls({ stable = true } = {}) {
-    return renderInTwoWorkspaces(({ nodeStore, stableSetNodes }) =>
+    writerPin.stable = stable
+    return renderInTwoWorkspaces(({ nodeStore }) =>
       useAgentNodeSessionControls({
-        setNodes: stable ? stableSetNodes : nodeStore.setNodes,
         bumpAgentLaunchToken: nodeStore.bumpAgentLaunchToken,
       }),
     )
@@ -89,14 +106,14 @@ describe('the agent session controls', () => {
     const { view, showB } = renderControls()
 
     await act(async () => {
-      replaceWorkspaceNodes(A, [agentNode('agent-a', {}, { executionDirectory: '/dir-a' })])
+      setDocumentNodes(A, [agentNode('agent-a', {}, { executionDirectory: '/dir-a' })])
       await view.result.current.listAgentSessionsForNode('agent-a')
     })
     expect(listSessions).toHaveBeenLastCalledWith({ provider: 'codex', cwd: '/dir-a', limit: 20 })
 
     showB()
     await act(async () => {
-      replaceWorkspaceNodes(B, [agentNode('agent-b', {}, { executionDirectory: '/dir-b' })])
+      setDocumentNodes(B, [agentNode('agent-b', {}, { executionDirectory: '/dir-b' })])
       await view.result.current.listAgentSessionsForNode('agent-b')
     })
     expect(listSessions).toHaveBeenLastCalledWith({ provider: 'codex', cwd: '/dir-b', limit: 20 })
@@ -109,7 +126,7 @@ describe('the agent session controls', () => {
     const { view, showB } = renderControls()
     const madeInA = view.result.current
     act(() => {
-      replaceWorkspaceNodes(A, [agentNode('agent-a', {}, { executionDirectory: '/dir-a' })])
+      setDocumentNodes(A, [agentNode('agent-a', {}, { executionDirectory: '/dir-a' })])
     })
     showB()
 
@@ -126,7 +143,7 @@ describe('the agent session controls', () => {
     const { view, showB } = renderControls({ stable: false })
 
     await act(async () => {
-      replaceWorkspaceNodes(A, [agentNode('agent-a')])
+      setDocumentNodes(A, [agentNode('agent-a')])
       await view.result.current.stopAgentNode('agent-a')
     })
     expect(kill).toHaveBeenLastCalledWith({ sessionId: 'agent-a-runtime' })
@@ -134,7 +151,7 @@ describe('the agent session controls', () => {
 
     showB()
     await act(async () => {
-      replaceWorkspaceNodes(B, [agentNode('agent-b')])
+      setDocumentNodes(B, [agentNode('agent-b')])
       await view.result.current.stopAgentNode('agent-b')
     })
     expect(kill).toHaveBeenLastCalledWith({ sessionId: 'agent-b-runtime' })
@@ -161,10 +178,10 @@ describe('the agent session switch', () => {
     documents?: Parameters<typeof renderInTwoWorkspaces>[1],
     { stable = false } = {},
   ) {
+    writerPin.stable = stable
     return renderInTwoWorkspaces(
-      ({ nodeStore, stableSetNodes }) =>
+      () =>
         useAgentNodeSessionSwitch({
-          setNodes: stable ? stableSetNodes : nodeStore.setNodes,
           relaunchAgentNode,
         }),
       documents,
@@ -176,7 +193,7 @@ describe('the agent session switch', () => {
     const { view, showB } = renderSwitch(relaunch, undefined, { stable: true })
 
     await act(async () => {
-      replaceWorkspaceNodes(A, [agentNode('agent-a')])
+      setDocumentNodes(A, [agentNode('agent-a')])
       await view.result.current('agent-a', summary('resume-next', '/dir-a'))
     })
     expect(relaunch).toHaveBeenLastCalledWith(
@@ -189,7 +206,7 @@ describe('the agent session switch', () => {
 
     showB()
     await act(async () => {
-      replaceWorkspaceNodes(B, [agentNode('agent-b')])
+      setDocumentNodes(B, [agentNode('agent-b')])
       await view.result.current('agent-b', summary('resume-next', '/dir-b'))
     })
     expect(relaunch).toHaveBeenLastCalledWith(
@@ -204,7 +221,7 @@ describe('the agent session switch', () => {
     agentNode('agent-1', {}, { taskId: 'task-1', resumeSessionId, executionDirectory: '/dir' })
   const landRelaunch = () =>
     vi.fn(async () => {
-      replaceWorkspaceNodes(A, [linked('resume-new'), taskNode('task-1', 'agent-1')])
+      setDocumentNodes(A, [linked('resume-new'), taskNode('task-1', 'agent-1')])
       return undefined
     })
   const beforeRelaunch = { a: { nodes: [linked('resume-old'), taskNode('task-1', 'agent-1')] } }
@@ -248,7 +265,7 @@ describe('the last message copy', () => {
     )
 
     await act(async () => {
-      replaceWorkspaceNodes(A, [agentNode('agent-a', {}, { executionDirectory: '/dir-a' })])
+      setDocumentNodes(A, [agentNode('agent-a', {}, { executionDirectory: '/dir-a' })])
       await view.result.current('agent-a')
     })
     expect(readLastMessage).toHaveBeenLastCalledWith(
@@ -257,7 +274,7 @@ describe('the last message copy', () => {
 
     showB()
     await act(async () => {
-      replaceWorkspaceNodes(B, [agentNode('agent-b', {}, { executionDirectory: '/dir-b' })])
+      setDocumentNodes(B, [agentNode('agent-b', {}, { executionDirectory: '/dir-b' })])
       await view.result.current('agent-b')
     })
     expect(readLastMessage).toHaveBeenLastCalledWith(
@@ -336,19 +353,17 @@ describe('the terminal agent session actions', () => {
       status: 'reexecuted' as const,
     }))
     stubOpencoveApi({ pty: { reexecAgent }, agent: { listSessions: vi.fn() } })
-    const { view, showB } = renderInTwoWorkspaces(({ stableSetNodes }) =>
-      useTerminalAgentSessionActions({ setNodes: stableSetNodes }),
-    )
+    const { view, showB } = renderInTwoWorkspaces(() => useTerminalAgentSessionActions({}))
 
     await act(async () => {
-      replaceWorkspaceNodes(A, [overlayNode('terminal-a', 'pty-a')])
+      setDocumentNodes(A, [overlayNode('terminal-a', 'pty-a')])
       await view.result.current.reloadOverlayAgent('terminal-a')
     })
     expect(reexecAgent).toHaveBeenLastCalledWith(expect.objectContaining({ sessionId: 'pty-a' }))
 
     showB()
     await act(async () => {
-      replaceWorkspaceNodes(B, [overlayNode('terminal-b', 'pty-b')])
+      setDocumentNodes(B, [overlayNode('terminal-b', 'pty-b')])
       await view.result.current.reloadOverlayAgent('terminal-b')
     })
     expect(reexecAgent).toHaveBeenLastCalledWith(expect.objectContaining({ sessionId: 'pty-b' }))
@@ -358,13 +373,11 @@ describe('the terminal agent session actions', () => {
   it('lists the sessions of a terminal the store gained in the same call, in the shown workspace', async () => {
     const listSessions = vi.fn(async () => ({ provider: 'codex', cwd: '', sessions: [] }))
     stubOpencoveApi({ agent: { listSessions } })
-    const { view, showB } = renderInTwoWorkspaces(({ stableSetNodes }) =>
-      useTerminalAgentSessionActions({ setNodes: stableSetNodes }),
-    )
+    const { view, showB } = renderInTwoWorkspaces(() => useTerminalAgentSessionActions({}))
 
     let sessions: unknown
     await act(async () => {
-      replaceWorkspaceNodes(A, [overlayNode('terminal-a', 'pty-a')])
+      setDocumentNodes(A, [overlayNode('terminal-a', 'pty-a')])
       sessions = await view.result.current.listOverlayAgentSessions('terminal-a')
     })
     expect(sessions).toEqual([])
@@ -376,7 +389,7 @@ describe('the terminal agent session actions', () => {
 
     showB()
     await act(async () => {
-      replaceWorkspaceNodes(B, [overlayNode('terminal-b', 'pty-b')])
+      setDocumentNodes(B, [overlayNode('terminal-b', 'pty-b')])
       await view.result.current.listOverlayAgentSessions('terminal-b')
     })
     expect(listSessions).toHaveBeenLastCalledWith({
@@ -396,13 +409,11 @@ describe('the terminal agent session actions', () => {
       }),
     )
     stubOpencoveApi({ pty: { reexecAgent } })
-    const { view } = renderInTwoWorkspaces(({ stableSetNodes }) =>
-      useTerminalAgentSessionActions({ setNodes: stableSetNodes }),
-    )
+    const { view } = renderInTwoWorkspaces(() => useTerminalAgentSessionActions({}))
 
     let handled = false
     await act(async () => {
-      replaceWorkspaceNodes(A, [overlayNode('terminal-a', 'pty-a')])
+      setDocumentNodes(A, [overlayNode('terminal-a', 'pty-a')])
       handled = await view.result.current.switchOverlayAgentSession('terminal-a', {
         sessionId: 'resume-next',
         provider: 'codex',
@@ -422,8 +433,6 @@ describe('the terminal agent session actions', () => {
   })
 })
 
-const noopCallback = vi.fn()
-
 function renderViewportRefs(
   setCenter: () => void,
   documents?: Parameters<typeof renderInTwoWorkspaces>[1],
@@ -431,34 +440,15 @@ function renderViewportRefs(
   // React Flow's instance keeps its identity, as in the app, so that only the reader can rebuild
   // the viewport callback on a switch.
   const reactFlow = { setCenter } as never
-  return renderInTwoWorkspaces(() => {
-    const actionRefs = useWorkspaceCanvasActionRefs()
-    useWorkspaceCanvasSyncActionRefs({
-      actionRefs,
-      clearNodeSelection: noopCallback,
-      closeNode: noopCallback,
-      resizeNode: noopCallback,
-      copyAgentLastMessage: noopCallback,
-      reloadAgentSession: noopCallback,
-      listAgentSessions: noopCallback,
-      switchAgentSession: noopCallback,
-      updateNoteText: noopCallback,
-      renameNoteTitle: noopCallback,
-      updateWebsiteUrl: noopCallback,
-      setWebsitePinned: noopCallback,
-      setWebsiteSession: noopCallback,
-      setWebsiteMode: noopCallback,
-      setWebsiteFullscreen: noopCallback,
-      updateNodeScrollback: noopCallback,
-      updateTerminalTitle: noopCallback,
-      clearTerminalAgentOverlay: noopCallback,
-      renameTerminalTitle: noopCallback,
-      focusNodeOnClick: true,
-      focusNodeTargetZoom: 1,
-      reactFlow,
-    } as never)
-    return actionRefs
-  }, documents)
+  const readAgentSettings = () => ({
+    ...DEFAULT_AGENT_SETTINGS,
+    focusNodeOnClick: true,
+    focusNodeTargetZoom: 1,
+  })
+  return renderInTwoWorkspaces(
+    () => ({ focusForInteraction: useCanvasFocusForInteraction({ reactFlow, readAgentSettings }) }),
+    documents,
+  )
 }
 
 describe('the viewport normalisation of a terminal interaction', () => {
@@ -469,15 +459,15 @@ describe('the viewport normalisation of a terminal interaction', () => {
     const { view, showB } = renderViewportRefs(setCenter)
 
     act(() => {
-      replaceWorkspaceNodes(A, [at(100, 200)])
-      view.result.current.normalizeViewportForTerminalInteractionRef.current('agent')
+      setDocumentNodes(A, [at(100, 200)])
+      view.result.current.focusForInteraction('agent')
     })
     expect(setCenter).toHaveBeenLastCalledWith(100 + 260, 200 + 180, expect.anything())
 
     showB()
     act(() => {
-      replaceWorkspaceNodes(B, [at(1000, 2000)])
-      view.result.current.normalizeViewportForTerminalInteractionRef.current('agent')
+      setDocumentNodes(B, [at(1000, 2000)])
+      view.result.current.focusForInteraction('agent')
     })
     expect(setCenter).toHaveBeenLastCalledWith(1000 + 260, 2000 + 180, expect.anything())
     expect(setCenter).toHaveBeenCalledTimes(2)
@@ -489,7 +479,7 @@ describe('the viewport normalisation of a terminal interaction', () => {
     act(() => useAppStore.setState({ activeWorkspaceId: B }))
 
     act(() => {
-      view.result.current.normalizeViewportForTerminalInteractionRef.current('agent')
+      view.result.current.focusForInteraction('agent')
     })
 
     expect(setCenter).toHaveBeenCalledWith(100 + 260, 200 + 180, expect.anything())
@@ -506,9 +496,8 @@ describe('a render of workspace A while workspace B is displayed', () => {
     const listSessions = vi.fn(async () => ({ sessions: [] }))
     stubOpencoveApi({ agent: { listSessions } })
     const { view } = renderInTwoWorkspaces(
-      ({ nodeStore, stableSetNodes }) =>
+      ({ nodeStore }) =>
         useAgentNodeSessionControls({
-          setNodes: stableSetNodes,
           bumpAgentLaunchToken: nodeStore.bumpAgentLaunchToken,
         }),
       inA,
@@ -525,8 +514,7 @@ describe('a render of workspace A while workspace B is displayed', () => {
   it('relaunches an agent of A through the session switch', async () => {
     const relaunch = vi.fn(async () => undefined)
     const { view } = renderInTwoWorkspaces(
-      ({ stableSetNodes }) =>
-        useAgentNodeSessionSwitch({ setNodes: stableSetNodes, relaunchAgentNode: relaunch }),
+      () => useAgentNodeSessionSwitch({ relaunchAgentNode: relaunch }),
       inA,
     )
     displayB()
@@ -569,27 +557,24 @@ describe('a render of workspace A while workspace B is displayed', () => {
   it('lists the sessions of a terminal of A', async () => {
     const listSessions = vi.fn(async () => ({ provider: 'codex', cwd: '', sessions: [] }))
     stubOpencoveApi({ agent: { listSessions } })
-    const { view } = renderInTwoWorkspaces(
-      ({ stableSetNodes }) => useTerminalAgentSessionActions({ setNodes: stableSetNodes }),
-      {
-        a: {
-          nodes: [
-            sized({
-              ...pixelNode({
-                kind: 'terminal',
-                executionDirectory: '/dir-a',
-                agentOverlay: {
-                  provider: 'codex',
-                  status: 'standby',
-                  startedAtMs: Date.parse('2026-08-12T00:00:00.000Z'),
-                },
-              }),
-              id: 'terminal-a',
+    const { view } = renderInTwoWorkspaces(() => useTerminalAgentSessionActions({}), {
+      a: {
+        nodes: [
+          sized({
+            ...pixelNode({
+              kind: 'terminal',
+              executionDirectory: '/dir-a',
+              agentOverlay: {
+                provider: 'codex',
+                status: 'standby',
+                startedAtMs: Date.parse('2026-08-12T00:00:00.000Z'),
+              },
             }),
-          ],
-        },
+            id: 'terminal-a',
+          }),
+        ],
       },
-    )
+    })
     displayB()
 
     await act(async () => {
@@ -628,9 +613,8 @@ describe('a render of workspace A while workspace B is displayed', () => {
     const kill = vi.fn(async () => undefined)
     stubOpencoveApi({ pty: { kill } })
     const { view } = renderInTwoWorkspaces(
-      ({ nodeStore, stableSetNodes }) =>
+      ({ nodeStore }) =>
         useAgentNodeSessionControls({
-          setNodes: stableSetNodes,
           bumpAgentLaunchToken: nodeStore.bumpAgentLaunchToken,
         }),
       { a: { nodes: [agentNode('agent-a')] } },
@@ -646,10 +630,9 @@ describe('a render of workspace A while workspace B is displayed', () => {
   it('reloads a terminal of A', async () => {
     reexecuted.mockClear()
     stubOpencoveApi({ pty: { reexecAgent: reexecuted } })
-    const { view } = renderInTwoWorkspaces(
-      ({ stableSetNodes }) => useTerminalAgentSessionActions({ setNodes: stableSetNodes }),
-      { a: { nodes: [overlayA()] } },
-    )
+    const { view } = renderInTwoWorkspaces(() => useTerminalAgentSessionActions({}), {
+      a: { nodes: [overlayA()] },
+    })
     displayB()
     let handled = false
     await act(async () => {
@@ -662,10 +645,9 @@ describe('a render of workspace A while workspace B is displayed', () => {
   it('switches the session of a terminal of A', async () => {
     reexecuted.mockClear()
     stubOpencoveApi({ pty: { reexecAgent: reexecuted } })
-    const { view } = renderInTwoWorkspaces(
-      ({ stableSetNodes }) => useTerminalAgentSessionActions({ setNodes: stableSetNodes }),
-      { a: { nodes: [overlayA()] } },
-    )
+    const { view } = renderInTwoWorkspaces(() => useTerminalAgentSessionActions({}), {
+      a: { nodes: [overlayA()] },
+    })
     displayB()
     let handled = false
     await act(async () => {

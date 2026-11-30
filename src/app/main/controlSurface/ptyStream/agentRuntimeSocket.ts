@@ -6,6 +6,8 @@ export function subscribeAgentRuntimeSocket(
   registry: AgentRunStateRegistry,
   ws: WebSocket,
   cursor: unknown,
+  /** Session Desk: a session grant sees only agents of its own workspace. */
+  filter: { projectId?: string } = {},
 ): void {
   let unsubscribe = () => {}
   const close = () => unsubscribe()
@@ -27,7 +29,7 @@ export function subscribeAgentRuntimeSocket(
   }
   const subscribe = (input: { epoch: string; afterSeq: number }) => {
     let resync = false
-    unsubscribe = registry.subscribe(input, {}, event => {
+    unsubscribe = registry.subscribe(input, filter, event => {
       if (event.type === 'resync_required') {
         resync = true
         send({ ...event, type: 'agent.resync_required' })
@@ -43,7 +45,7 @@ export function subscribeAgentRuntimeSocket(
     !canResume ||
     subscribe({ epoch: value.epoch as string, afterSeq: value.afterSeq as number })
   ) {
-    const baseline = registry.list()
+    const baseline = registry.list(filter)
     send({ type: 'agent.baseline', ...baseline })
     subscribe({ epoch: baseline.epoch, afterSeq: baseline.seq })
   }

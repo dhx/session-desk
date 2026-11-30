@@ -7,7 +7,6 @@ import { resolveDefaultAgentWindowSize } from '../../../src/contexts/workspace/p
 import type {
   TerminalNodeData,
   WorkspaceSpaceState,
-  WorkspaceViewport,
 } from '../../../src/contexts/workspace/presentation/renderer/types'
 import { WorkspaceCanvas } from '../../../src/contexts/workspace/presentation/renderer/components/WorkspaceCanvas'
 import { readWorkspaceDocument } from '../../../src/contexts/workspace/presentation/renderer/store/workspaceDocumentCommands'
@@ -16,6 +15,7 @@ import {
   seedWorkspaceCanvasStore,
   useWorkspaceCanvasStoreNodes,
 } from '../../support/workspaceCanvasStoreHarness'
+import { agentSettingsProps } from '../../support/agentSettingsReader'
 
 vi.mock('@xyflow/react', () => {
   let currentNodes: Array<{ id: string; type: string; data: unknown }> = []
@@ -166,7 +166,6 @@ describe('WorkspaceCanvas run default agent', () => {
       },
     })
 
-    const viewport: WorkspaceViewport = { x: 0, y: 0, zoom: 1 }
     // The click lands inside this Space, so the launch ends in the push-away.
     const spaces: WorkspaceSpaceState[] = [
       {
@@ -196,11 +195,9 @@ describe('WorkspaceCanvas run default agent', () => {
           spaces={spaces}
           activeSpaceId={null}
           onActiveSpaceChange={() => undefined}
-          viewport={viewport}
           isMinimapVisible={false}
-          onViewportChange={() => undefined}
           onMinimapVisibilityChange={() => undefined}
-          agentSettings={{
+          {...agentSettingsProps({
             ...DEFAULT_AGENT_SETTINGS,
             defaultProvider: 'codex',
             defaultTerminalProfileId: 'wsl:Ubuntu',
@@ -218,7 +215,7 @@ describe('WorkspaceCanvas run default agent', () => {
               codex: ['gpt-5.2-codex'],
             },
             standardWindowSizeBucket: 'large',
-          }}
+          })}
         />
       )
     }
@@ -333,7 +330,6 @@ describe('WorkspaceCanvas run default agent', () => {
       },
     })
 
-    const viewport: WorkspaceViewport = { x: 0, y: 0, zoom: 1 }
     const spaces: WorkspaceSpaceState[] = []
 
     seedWorkspaceCanvasStore()
@@ -350,11 +346,9 @@ describe('WorkspaceCanvas run default agent', () => {
           spaces={spaces}
           activeSpaceId={null}
           onActiveSpaceChange={() => undefined}
-          viewport={viewport}
           isMinimapVisible={false}
-          onViewportChange={() => undefined}
           onMinimapVisibilityChange={() => undefined}
-          agentSettings={{
+          {...agentSettingsProps({
             ...DEFAULT_AGENT_SETTINGS,
             defaultProvider: 'codex',
             customModelEnabledByProvider: {
@@ -369,7 +363,7 @@ describe('WorkspaceCanvas run default agent', () => {
               ...DEFAULT_AGENT_SETTINGS.customModelOptionsByProvider,
               'claude-code': ['claude-sonnet-4-6'],
             },
-          }}
+          })}
         />
       )
     }
@@ -447,7 +441,6 @@ describe('WorkspaceCanvas run default agent', () => {
       },
     })
 
-    const viewport: WorkspaceViewport = { x: 0, y: 0, zoom: 1 }
     const spaces: WorkspaceSpaceState[] = []
 
     seedWorkspaceCanvasStore()
@@ -464,14 +457,12 @@ describe('WorkspaceCanvas run default agent', () => {
           spaces={spaces}
           activeSpaceId={null}
           onActiveSpaceChange={() => undefined}
-          viewport={viewport}
           isMinimapVisible={false}
-          onViewportChange={() => undefined}
           onMinimapVisibilityChange={() => undefined}
-          agentSettings={{
+          {...agentSettingsProps({
             ...DEFAULT_AGENT_SETTINGS,
             agentProviderOrder: ['codex', 'claude-code', 'opencode', 'gemini'],
-          }}
+          })}
         />
       )
     }

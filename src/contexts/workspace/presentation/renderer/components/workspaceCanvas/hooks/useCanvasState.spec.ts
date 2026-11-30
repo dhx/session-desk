@@ -1,5 +1,6 @@
 import type { ComponentProps } from 'react'
-import { describe, expect, it } from 'vitest'
+import type { useWorkspaceStateHandlers } from '@app/renderer/shell/hooks/useWorkspaceStateHandlers'
+import { describe, expect, expectTypeOf, it } from 'vitest'
 import type { WorkspaceCanvasProps } from '../types'
 import type { CanvasFlowHost } from '../CanvasFlowHost'
 import type { WorkspaceCanvasViewProps } from '../WorkspaceCanvasView.types'
@@ -70,6 +71,68 @@ describe('the retired canvas channels', () => {
     expect(canvasState.hasTransientNodePositionsRef).toBeUndefined()
   })
 
+  // #647 S8 (PR 1): the camera lives in React Flow's store. The gestures read it when an event
+  // arrives, so the canvas state holds no copy of it.
+  it('do not keep a copy of the camera in the canvas state', () => {
+    const canvasState = {} as ReturnType<typeof useWorkspaceCanvasState>
+
+    // @ts-expect-error -- viewportRef is retired; read flowStore.getState().transform (#647 S8)
+    expect(canvasState.viewportRef).toBeUndefined()
+  })
+
+  // #647 S8 (PR 2): the canvas commits its own camera through the commit point, bound to its
+  // workspace. Neither the shell nor a prop chain hands it a callback, and the view's own move
+  // handler no longer reports a camera.
+  it('do not hand the canvas a viewport callback, in props, view props or shell handlers', () => {
+    const props = {} as WorkspaceCanvasProps
+    const viewProps = {} as WorkspaceCanvasViewProps
+    const handlers = {} as ReturnType<typeof useWorkspaceStateHandlers>
+
+    // @ts-expect-error -- onViewportChange is retired; useCanvasViewportCommit commits the camera (#647 S8)
+    expect(props.onViewportChange).toBeUndefined()
+    // @ts-expect-error -- onMoveEnd is retired; the view keeps its own handler for DPR snapping (#647 S8)
+    expect(viewProps.onMoveEnd).toBeUndefined()
+    // @ts-expect-error -- handleWorkspaceViewportChange is retired; it wrote the active workspace (#647 S8)
+    expect(handlers.handleWorkspaceViewportChange).toBeUndefined()
+  })
+
+  // #647 S8 (PR 3): the canvas places each workspace's camera once, in an effect keyed on the
+  // workspace's document reader, so no ref records which workspace it showed. The camera also
+  // reaches React Flow's `defaultViewport` from the document, not from a prop, so a commit does
+  // not render the canvas.
+  it('do not record the shown workspace in a ref, and take no viewport prop', () => {
+    const canvasState = {} as ReturnType<typeof useWorkspaceCanvasState>
+    const props = {} as WorkspaceCanvasProps
+    const viewProps = {} as WorkspaceCanvasViewProps
+
+    // @ts-expect-error -- restoredViewportWorkspaceIdRef is retired; the entry effect is keyed on the document reader (#647 S8)
+    expect(canvasState.restoredViewportWorkspaceIdRef).toBeUndefined()
+    // @ts-expect-error -- viewport is retired; the entry and defaultViewport read the document (#647 S8)
+    expect(props.viewport).toBeUndefined()
+    // @ts-expect-error -- viewport is retired; the view reads defaultViewport from the document once (#647 S8)
+    expect(viewProps.viewport).toBeUndefined()
+  })
+
+  // #647 S8 (PR 4): the wheel and gesture input state has one owner, `useTrackpadGestures`, which
+  // writes it and returns the detected mode and the capture flag. The canvas state holds none of
+  // its six fields, so no other hook can be handed a channel into it.
+  it('do not keep the wheel and gesture input state in the canvas state', () => {
+    const canvasState = {} as ReturnType<typeof useWorkspaceCanvasState>
+
+    // @ts-expect-error -- trackpadGestureLockRef is retired; useTrackpadGestures owns the lock (#647 S8)
+    expect(canvasState.trackpadGestureLockRef).toBeUndefined()
+    // @ts-expect-error -- inputModalityStateRef is retired; useTrackpadGestures owns the detector (#647 S8)
+    expect(canvasState.inputModalityStateRef).toBeUndefined()
+    // @ts-expect-error -- detectedCanvasInputMode is retired; useTrackpadGestures returns it (#647 S8)
+    expect(canvasState.detectedCanvasInputMode).toBeUndefined()
+    // @ts-expect-error -- setDetectedCanvasInputMode is retired; only useTrackpadGestures sets it (#647 S8)
+    expect(canvasState.setDetectedCanvasInputMode).toBeUndefined()
+    // @ts-expect-error -- isCanvasWheelGestureCaptureActive is retired; useTrackpadGestures returns it (#647 S8)
+    expect(canvasState.isCanvasWheelGestureCaptureActive).toBeUndefined()
+    // @ts-expect-error -- setIsCanvasWheelGestureCaptureActive is retired; only useTrackpadGestures sets it (#647 S8)
+    expect(canvasState.setIsCanvasWheelGestureCaptureActive).toBeUndefined()
+  })
+
   // #738 (S6 of #647), the commit path: the node store keeps no mirror of the canvas view. The
   // change path and the writers read the document and the canvas store when they run.
   it('do not keep the canvas view in the node store', () => {
@@ -112,5 +175,30 @@ describe('the retired canvas channels', () => {
     expect(drag.spaceFramePreview).toBeUndefined()
     // @ts-expect-error -- spaceDragFramePreview is retired as a prop; the host reads it from the slice (#738)
     expect(hostProps.spaceDragFramePreview).toBeUndefined()
+  })
+
+  // S7 (#647), PR 8, Decision 8: the node store returns no writer. Every consumer takes the node
+  // writer from `useCanvasNodeWriter()`. Each name is pinned twice: by a directive on a read (an
+  // unused directive fails `pnpm check`) and by key, because a directive is consumed by any error on
+  // its line.
+  it('do not return the node writer from the node store', () => {
+    const store = {} as UseWorkspaceCanvasNodesStoreResult
+
+    // @ts-expect-error -- setNodes is retired; take the writer from useCanvasNodeWriter (#647 S7)
+    expect(store.setNodes).toBeUndefined()
+    // @ts-expect-error -- updateCanvasDocument is retired; take the writer from useCanvasNodeWriter (#647 S7)
+    expect(store.updateCanvasDocument).toBeUndefined()
+    // @ts-expect-error -- upsertNode is retired; it had no caller (#647 S7)
+    expect(store.upsertNode).toBeUndefined()
+
+    expectTypeOf<
+      'setNodes' extends keyof UseWorkspaceCanvasNodesStoreResult ? true : false
+    >().toEqualTypeOf<false>()
+    expectTypeOf<
+      'updateCanvasDocument' extends keyof UseWorkspaceCanvasNodesStoreResult ? true : false
+    >().toEqualTypeOf<false>()
+    expectTypeOf<
+      'upsertNode' extends keyof UseWorkspaceCanvasNodesStoreResult ? true : false
+    >().toEqualTypeOf<false>()
   })
 })

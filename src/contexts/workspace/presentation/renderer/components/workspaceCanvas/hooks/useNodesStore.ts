@@ -14,11 +14,11 @@ import {
   resolveCanonicalNodeMinSize,
 } from '../../../utils/workspaceNodeSizing'
 import { useCanvasDocumentCommands, useReadCanvasDocument } from '../../../store/canvasStoreContext'
+import { isActiveWorkspace } from '../../../store/workspaceDocumentCommands'
 import { useCanvasNodeWriter } from './useCanvasNodeWriter'
 import { removeNodeWithRelations } from './useNodesStore.closeNode'
 import { resolveWorkspaceLayoutAfterNodeResize } from './useNodesStore.resolveResizeLayout'
 import { useWorkspaceCanvasNodeCreation } from './useNodesStore.createNodes'
-import { useCreatedNodePublisher } from './useCreatedNodePublisher'
 import { publishWorkspaceNodesClosed } from '../nodeClosureEvents'
 import { useWorkspaceCanvasNoteNodeMutations } from './useNodesStore.noteMutations'
 import { useWorkspaceCanvasRoleNodeMutations } from './useNodesStore.roleMutations'
@@ -40,14 +40,16 @@ export function useWorkspaceCanvasNodesStore({
   onNodeCreated,
   standardWindowSizeBucket,
   browserDefaultMode,
+  readAgentSettings,
 }: UseWorkspaceCanvasNodesStoreParams): UseWorkspaceCanvasNodesStoreResult {
   const reactFlow = useReactFlow<Node<TerminalNodeData>, Edge>()
   // What this store reads to act on a node, and its creators to place a new one, is the committed
   // document as it is when the call runs, for the workspace of this render. It writes through the
-  // canvas's node writer under the name its callers know, `setNodes`.
+  // canvas's node writer, which it takes from context and does not return (S7, Decision 8):
+  // every consumer takes the writer from context itself.
   const readDocument = useReadCanvasDocument()
   const { requestPersistFlush } = useCanvasDocumentCommands()
-  const { updateNodes: setNodes, updateCanvasDocument } = useCanvasNodeWriter()
+  const { updateNodes, updateCanvasDocument } = useCanvasNodeWriter()
   const agentLaunchTokenByNodeIdRef = useRef<Map<string, number>>(new Map())
   const pendingScrollbackByNodeRef = useRef<Map<string, string>>(new Map())
   const isNodeDraggingRef = useRef(false)
@@ -114,14 +116,7 @@ export function useWorkspaceCanvasNodesStore({
       syncWorkspaceCanvasTestState(nodes)
     }
   }, [nodes])
-  const { updateTerminalTitle, clearTerminalAgentOverlay } =
-    useTerminalAgentOverlayMutations(setNodes)
-  const upsertNode = useCallback(
-    (nextNode: Node<TerminalNodeData>) => {
-      setNodes(prevNodes => prevNodes.map(node => (node.id === nextNode.id ? nextNode : node)))
-    },
-    [setNodes],
-  )
+  const { updateTerminalTitle, clearTerminalAgentOverlay } = useTerminalAgentOverlayMutations()
   const bumpAgentLaunchToken = useCallback((nodeId: string): number => {
     const next = (agentLaunchTokenByNodeIdRef.current.get(nodeId) ?? 0) + 1
     agentLaunchTokenByNodeIdRef.current.set(nodeId, next)
@@ -164,7 +159,7 @@ export function useWorkspaceCanvasNodesStore({
       }
 
       let closedNodeIds: string[] = []
-      setNodes(prevNodes => {
+      updateNodes(prevNodes => {
         const now = new Date().toISOString()
         const nextNodes = removeNodeWithRelations({
           prevNodes,
@@ -185,7 +180,7 @@ export function useWorkspaceCanvasNodesStore({
       // After the closure is announced, as before: the flush follows the write and its publication.
       requestPersistFlush()
     },
-    [clearAgentLaunchToken, readDocument, requestPersistFlush, setNodes],
+    [clearAgentLaunchToken, readDocument, requestPersistFlush, updateNodes],
   )
 
   // The committed nodes as the document holds them now, never a gesture's live positions: its
@@ -199,63 +194,59 @@ export function useWorkspaceCanvasNodesStore({
 
   const resizeNode = useCallback(
     (nodeId: string, desiredFrame: NodeFrame) => {
-      let didResolve = false
-      updateCanvasDocument(({ nodes: documentNodes, spaces: documentSpaces }) => {
-        const node = documentNodes.find(item => item.id === nodeId)
-        if (!node) {
-          return { nodes: documentNodes, spaces: documentSpaces }
-        }
+      updateCanvasDocument(
+        ({ nodes: documentNodes, spaces: documentSpaces }) => {
+          const node = documentNodes.find(item => item.id === nodeId)
+          if (!node) {
+            return { nodes: documentNodes, spaces: documentSpaces }
+          }
 
-        const pluginView =
-          node.data.kind === 'plugin' && node.data.plugin
-            ? getPluginManifest(node.data.plugin.pluginId)?.view
-            : undefined
-        const minSize = pluginView
-          ? { width: pluginView.minWidth, height: pluginView.minHeight }
-          : node.data.kind === 'agent'
-            ? resolveAgentNodeMinSize(node.data.agent?.provider)
-            : resolveCanonicalNodeMinSize(node.data.kind)
-        const resolveDimension = (value: number, fallback: number): number =>
-          typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : fallback
-        const normalizedFrame: NodeFrame = {
-          position: {
-            x: resolveDimension(desiredFrame.position.x, node.position.x),
-            y: resolveDimension(desiredFrame.position.y, node.position.y),
-          },
-          size: {
-            width: Math.max(
-              minSize.width,
-              resolveDimension(desiredFrame.size.width, node.data.width),
-            ),
-            height: Math.max(
-              minSize.height,
-              resolveDimension(desiredFrame.size.height, node.data.height),
-            ),
-          },
-        }
+          const pluginView =
+            node.data.kind === 'plugin' && node.data.plugin
+              ? getPluginManifest(node.data.plugin.pluginId)?.view
+              : undefined
+          const minSize = pluginView
+            ? { width: pluginView.minWidth, height: pluginView.minHeight }
+            : node.data.kind === 'agent'
+              ? resolveAgentNodeMinSize(node.data.agent?.provider)
+              : resolveCanonicalNodeMinSize(node.data.kind)
+          const resolveDimension = (value: number, fallback: number): number =>
+            typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : fallback
+          const normalizedFrame: NodeFrame = {
+            position: {
+              x: resolveDimension(desiredFrame.position.x, node.position.x),
+              y: resolveDimension(desiredFrame.position.y, node.position.y),
+            },
+            size: {
+              width: Math.max(
+                minSize.width,
+                resolveDimension(desiredFrame.size.width, node.data.width),
+              ),
+              height: Math.max(
+                minSize.height,
+                resolveDimension(desiredFrame.size.height, node.data.height),
+              ),
+            },
+          }
 
-        const resolved = resolveWorkspaceLayoutAfterNodeResize({
-          nodeId,
-          desiredFrame: normalizedFrame,
-          nodes: documentNodes,
-          spaces: documentSpaces,
-          gap: 0,
-        })
+          const resolved = resolveWorkspaceLayoutAfterNodeResize({
+            nodeId,
+            desiredFrame: normalizedFrame,
+            nodes: documentNodes,
+            spaces: documentSpaces,
+            gap: 0,
+          })
 
-        if (!resolved) {
-          return { nodes: documentNodes, spaces: documentSpaces }
-        }
+          if (!resolved) {
+            return { nodes: documentNodes, spaces: documentSpaces }
+          }
 
-        didResolve = true
-        return { nodes: resolved.nodes, spaces: resolved.spaces }
-      })
-
-      // The write decides whether there is anything to persist.
-      if (didResolve) {
-        requestPersistFlush()
-      }
+          return { nodes: resolved.nodes, spaces: resolved.spaces }
+        },
+        { flush: true },
+      )
     },
-    [requestPersistFlush, updateCanvasDocument],
+    [updateCanvasDocument],
   )
 
   const applyPendingScrollbacks = useCallback(
@@ -288,7 +279,10 @@ export function useWorkspaceCanvasNodesStore({
         return
       }
 
-      if (isNodeDraggingRef.current) {
+      // The drag flag and the pending map belong to the canvas that is shown: its change path
+      // applies them. A publish of a workspace that is no longer shown (a terminal of A, after the
+      // switch to B) has no drag of its own to wait for, and B's flush would drop it.
+      if (isNodeDraggingRef.current && isActiveWorkspace(workspaceId)) {
         pendingScrollbackByNodeRef.current.set(nodeId, scrollback)
         return
       }
@@ -296,14 +290,14 @@ export function useWorkspaceCanvasNodesStore({
       setNodeScrollback(nodeId, scrollback)
       persistNodeScrollback(node, scrollback)
     },
-    [readDocument, setNodeScrollback],
+    [readDocument, setNodeScrollback, workspaceId],
   )
 
   const renameTerminalTitle = useCallback(
     (nodeId: string, title: string) => {
       const normalizedTitle = title.trim()
 
-      setNodes(
+      updateNodes(
         prevNodes => {
           let hasChanged = false
 
@@ -334,19 +328,19 @@ export function useWorkspaceCanvasNodesStore({
         { syncLayout: false, flush: true },
       )
     },
-    [setNodes],
+    [updateNodes],
   )
 
-  const { updateNoteText, renameNoteTitle } = useWorkspaceCanvasNoteNodeMutations({ setNodes })
+  const { updateNoteText, renameNoteTitle } = useWorkspaceCanvasNoteNodeMutations()
   const { updateRoleProvider, updateRoleInput, appendRoleRunRecord } =
-    useWorkspaceCanvasRoleNodeMutations({ setNodes })
+    useWorkspaceCanvasRoleNodeMutations()
   const {
     updateWebsiteUrl,
     setWebsitePinned,
     setWebsiteSession,
     setWebsiteMode,
     setWebsiteFullscreen,
-  } = useWorkspaceCanvasWebsiteNodeMutations({ setNodes })
+  } = useWorkspaceCanvasWebsiteNodeMutations()
 
   const setNodeLabelColorOverride = useCallback(
     (nodeIds: readonly string[], labelColorOverride: NodeLabelColorOverride) => {
@@ -356,7 +350,7 @@ export function useWorkspaceCanvasNodesStore({
       }
 
       const idSet = new Set(normalizedIds)
-      setNodes(
+      updateNodes(
         prevNodes => {
           let hasChanged = false
 
@@ -385,10 +379,9 @@ export function useWorkspaceCanvasNodesStore({
         { syncLayout: false, flush: true },
       )
     },
-    [setNodes],
+    [updateNodes],
   )
 
-  const publishCreatedNodes = useCreatedNodePublisher(setNodes)
   const {
     createNodeForSession,
     createNoteNode,
@@ -404,17 +397,14 @@ export function useWorkspaceCanvasNodesStore({
     workspacePath,
     onShowMessage,
     onNodeCreated: onNodeCreated ?? fallbackOnNodeCreated,
-    setNodes: publishCreatedNodes,
     standardWindowSizeBucket,
     browserDefaultMode,
+    readAgentSettings,
   })
 
   return {
     pendingScrollbackByNodeRef,
     isNodeDraggingRef,
-    setNodes,
-    updateCanvasDocument,
-    upsertNode,
     bumpAgentLaunchToken,
     clearAgentLaunchToken,
     isAgentLaunchTokenCurrent,

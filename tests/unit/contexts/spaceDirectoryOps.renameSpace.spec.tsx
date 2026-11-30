@@ -6,13 +6,11 @@ import type { WorkspaceSpaceState } from '../../../src/contexts/workspace/presen
 import {
   createCanvasDocumentHarness,
   renderCanvasNodeStore,
-  type CanvasNodeStoreContext,
 } from '../../support/canvasDocumentHarness'
 
-function useDirectoryOpsUnderTest({ nodeStore }: CanvasNodeStoreContext) {
+function useDirectoryOpsUnderTest() {
   return useWorkspaceCanvasSpaceDirectoryOps({
     workspacePath: '/repo',
-    updateCanvasDocument: nodeStore.updateCanvasDocument,
     closeNode: vi.fn(async () => undefined),
   })
 }
@@ -57,10 +55,9 @@ describe('useWorkspaceCanvasSpaceDirectoryOps renameSpaceTo', () => {
     const harness = createCanvasDocumentHarness({ spaces: INITIAL_SPACES })
     const view = renderCanvasNodeStore(harness, {
       workspacePath: '/repo',
-      extend: function useDirectoryOps({ nodeStore }: CanvasNodeStoreContext) {
+      extend: function useDirectoryOps() {
         return useWorkspaceCanvasSpaceDirectoryOps({
           workspacePath: '/repo',
-          updateCanvasDocument: nodeStore.updateCanvasDocument,
           closeNode,
         })
       },

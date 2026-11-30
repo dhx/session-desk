@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useState } from 'react'
 import {
   PanOnScrollMode,
   ReactFlow,
@@ -15,7 +15,7 @@ import { MAX_CANVAS_ZOOM, MIN_CANVAS_ZOOM } from './constants'
 import type { WorkspaceCanvasViewProps } from './WorkspaceCanvasView.types'
 import { useActiveExplorerSpace } from './hooks/useActiveExplorerSpace'
 import { useWorkspaceCanvasGlobalDismissals } from './hooks/useGlobalDismissals'
-import { useCanvasUiCommands } from '../../store/canvasStoreContext'
+import { useCanvasUiCommands, useReadCanvasDocument } from '../../store/canvasStoreContext'
 import { useWorkspaceCanvasLabelColorFilter } from './hooks/useLabelColorFilter'
 import { useViewportDprSnapping } from './hooks/useViewportDprSnapping'
 import { useSpaceWorktreeBusyLabels } from './hooks/useSpaceWorktreeBusyLabels'
@@ -67,8 +67,6 @@ export function WorkspaceCanvasView({
   onSelectionDragStart,
   onNodeDragStop,
   onSelectionDragStop,
-  onMoveEnd,
-  viewport,
   isTrackpadCanvasMode,
   useManualCanvasWheelGestures,
   isShiftPressed,
@@ -173,6 +171,13 @@ export function WorkspaceCanvasView({
 
   const { snapViewport } = useViewportDprSnapping(canvasRef)
 
+  // React Flow reads `defaultViewport` once, when it creates its pan-zoom instance, so the first
+  // paint already shows the committed camera. Read here once, from the document: a later commit
+  // changes no prop and renders neither the canvas nor Inner (#647 S8). The entry places the camera
+  // of every later workspace.
+  const readDocument = useReadCanvasDocument()
+  const [defaultViewport] = useState(() => readDocument().viewport)
+
   const activeExplorerSpace = useActiveExplorerSpace(openExplorerSpaceId, spaces, spaceFramePreview)
 
   const pointerEvents = useCanvasViewPointerEvents({
@@ -229,12 +234,11 @@ export function WorkspaceCanvasView({
             coveViewportInteractionActive: true,
           } as unknown as Parameters<typeof reactFlowStore.setState>[0])
         }}
-        onMoveEnd={(event, nextViewport) => {
+        onMoveEnd={() => {
           reactFlowStore.setState({
             coveViewportInteractionActive: false,
           } as unknown as Parameters<typeof reactFlowStore.setState>[0])
           snapViewport()
-          onMoveEnd(event, nextViewport)
         }}
         selectionMode={SelectionMode.Partial}
         deleteKeyCode={null}
@@ -249,7 +253,7 @@ export function WorkspaceCanvasView({
         panOnScrollMode={PanOnScrollMode.Free}
         zoomOnPinch={!useManualCanvasWheelGestures}
         zoomOnDoubleClick={false}
-        defaultViewport={viewport}
+        defaultViewport={defaultViewport}
         minZoom={MIN_CANVAS_ZOOM}
         maxZoom={MAX_CANVAS_ZOOM}
         proOptions={{ hideAttribution: true }}

@@ -203,6 +203,8 @@ export function createControlSurfaceHttpRuntime(
     ptyRuntime,
     replayWindowMaxBytes: PTY_STREAM_DEFAULT_REPLAY_WINDOW_MAX_BYTES,
     allowQueryToken: options.allowQueryToken === true,
+    grantMayWatchSession: (grant, sessionId) =>
+      grantWorkspaceScope.mayWatchSession(grant, sessionId),
   })
   const persistence = createLazyPersistenceStore({
     strictRecovery: options.strictPersistence,
@@ -277,13 +279,14 @@ export function createControlSurfaceHttpRuntime(
     terminalRuntimeAvailability,
     getPersistenceStore,
   })
+  const grantWorkspaceScope = createSessionGrantWorkspaceScope({
+    getPersistenceStore,
+    listMounts: input => topology.listMounts(input),
+    agentNodeOfSession: sessionId => agentRuns.registry.get({ sessionId })?.nodeId ?? null,
+  })
   const controlSurface = createControlSurface({
     run: (...args) => spawnRuntime.observeRequests(() => canvasSpawnRunner(...args)),
-    grantWorkspaceScope: createSessionGrantWorkspaceScope({
-      getPersistenceStore,
-      listMounts: input => topology.listMounts(input),
-      agentNodeOfSession: sessionId => agentRuns.registry.get({ sessionId })?.nodeId ?? null,
-    }),
+    grantWorkspaceScope,
     enter: id =>
       maintenance &&
       !id.startsWith('worker.maintenance.') &&

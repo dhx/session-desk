@@ -84,6 +84,7 @@ export default defineConfig({
       'tests/unit/scripts/ci-platform-vitest.spec.ts',
       'tests/unit/scripts/ci-repo-checks.spec.ts',
       'tests/unit/scripts/ci-web-suites.spec.ts',
+      'tests/unit/scripts/ci-worker-ownership-native.spec.ts',
       'tests/unit/scripts/windowsNativeArgumentsCi.spec.ts',
     ],
 

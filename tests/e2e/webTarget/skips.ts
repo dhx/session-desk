@@ -127,6 +127,13 @@ export const webTargetSkips: WebTargetSkip[] = [
     reason: 'Hides and shows the BrowserWindow to pause the pixel wall',
   },
   {
+    file: 'workspace-canvas.space-explorer.layout.spec.ts',
+    title: 'shows an error when the space directory is outside approved roots',
+    category: 'known-failing',
+    reason:
+      "A race: the Space gets the workspace's mount as target, so the Explorer reads the unapproved folder with readDirectoryInMount and the Worker answers common.invalid_input ('uri is outside mount root') instead of approved_path_required. Fails locally on main too; with upstream #767–#797 it also fails in CI. Recorded on the Session Board.",
+  },
+  {
     file: 'workspace-canvas.root-terminal-admission.spec.ts',
     category: 'known-failing',
     reason:

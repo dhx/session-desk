@@ -17,6 +17,10 @@ const CANVAS_DIR = 'src/contexts/workspace/presentation/renderer/components/work
 // stand-in, and the shell's quit handler. The names after it are retired by #738: no file names
 // them again.
 const ALLOWED_FILES: Record<string, readonly string[]> = {
+  // Retired by S7 (PR 8): the node store returns no writer, and every consumer takes it from
+  // `useCanvasNodeWriter()`. What is left is the plugin preview's own `useState` setter, which is
+  // not the canvas's.
+  setNodes: ['src/contexts/plugins/presentation/renderer/PluginRuntimePreview.tsx'],
   nodesRef: ['~/view/WorkspacePixelLayer.tsx'],
   spacesRef: [],
   onSpacesChange: [],
@@ -33,6 +37,86 @@ const ALLOWED_FILES: Record<string, readonly string[]> = {
   // Retired by S7 (PR 2): it wrote the dragged windows' `selected` mirror into the document one
   // frame after a drop, which the canvas view never read.
   restoreSelectionAfterDrop: [],
+  // Retired by S7 (PR 3): the change path writes a recipe of removals and settled positions.
+  replaceWorkspaceNodes: [],
+  // Retired by S7 (PR 7): the bag of action refs and its 30 refs, and the types that carried them
+  // while the families moved to commands. A node component reads `useCanvasNodeCommands()`.
+  closeNodeRef: [],
+  clearNodeSelectionRef: [],
+  resizeNodeRef: [],
+  normalizeViewportForTerminalInteractionRef: [],
+  requestNodeDeleteRef: [],
+  updateNoteTextRef: [],
+  renameNoteTitleRef: [],
+  updateWebsiteUrlRef: [],
+  setWebsitePinnedRef: [],
+  setWebsiteSessionRef: [],
+  setWebsiteModeRef: [],
+  setWebsiteFullscreenRef: [],
+  copyAgentLastMessageRef: [],
+  reloadAgentSessionRef: [],
+  listAgentSessionsRef: [],
+  switchAgentSessionRef: [],
+  updateNodeScrollbackRef: [],
+  updateTerminalTitleRef: [],
+  clearTerminalAgentOverlayRef: [],
+  renameTerminalTitleRef: [],
+  updateRoleInputRef: [],
+  updateRoleProviderRef: [],
+  runRoleRef: [],
+  runTaskAgentRef: [],
+  resumeTaskAgentSessionRef: [],
+  removeTaskAgentSessionRecordRef: [],
+  openTaskEditorRef: [],
+  quickUpdateTaskTitleRef: [],
+  quickUpdateTaskRequirementRef: [],
+  updateTaskStatusRef: [],
+  WorkspaceCanvasActionRefs: [],
+  useWorkspaceCanvasActionRefs: [],
+  TransitionalNodeActionRefs: [],
+  WiredCanvasNodeCommands: [],
+  // Retired by S8 (PR 1): the canvas keeps no copy of the camera. React Flow's store is the only
+  // live one, and the manual gestures read its `transform` when an event arrives. What is left
+  // are other refs of the same name: the DOM handle of the website window (four files) and the
+  // Space archive replay's own React Flow instance (two files).
+  viewportRef: [
+    'src/app/renderer/shell/components/SpaceArchiveReplayCanvas.tsx',
+    'src/app/renderer/shell/components/useSpaceArchiveReplayWheelGestures.ts',
+    'src/contexts/workspace/presentation/renderer/components/WebsiteNode.body.tsx',
+    'src/contexts/workspace/presentation/renderer/components/WebsiteNode.frame.ts',
+    'src/contexts/workspace/presentation/renderer/components/WebsiteNode.nativeView.ts',
+    'src/contexts/workspace/presentation/renderer/components/WebsiteNode.tsx',
+  ],
+  // Retired by S8 (PR 2): one commit point per canvas writes the camera to its own workspace once
+  // it has settled (`useCanvasViewportCommit`). The prop chain, the shell's "active workspace at
+  // call time" handler, the move-end hook and the gestures' own timer are gone. The one writer
+  // command is `setWorkspaceViewport`, behind the bound `commitViewport`.
+  onViewportChange: [],
+  handleWorkspaceViewportChange: [],
+  useWorkspaceCanvasViewportMoveEnd: [],
+  // Retired by S8 (PR 3): the entry effect is keyed on the workspace's document reader, so no ref
+  // records which workspace's camera React Flow shows.
+  restoredViewportWorkspaceIdRef: [],
+  // Retired by S8 (PR 4): the wheel and gesture input state has one owner, `useTrackpadGestures`.
+  // What is left outside it is the Space archive replay's own wheel hook, which keeps its own lock
+  // and detector for its own React Flow instance.
+  trackpadGestureLockRef: [
+    '~/hooks/useTrackpadGestures.ts',
+    'src/app/renderer/shell/components/useSpaceArchiveReplayWheelGestures.ts',
+  ],
+  inputModalityStateRef: [
+    '~/hooks/useTrackpadGestures.ts',
+    'src/app/renderer/shell/components/useSpaceArchiveReplayWheelGestures.ts',
+  ],
+  setDetectedCanvasInputMode: [
+    '~/hooks/useTrackpadGestures.ts',
+    'src/app/renderer/shell/components/useSpaceArchiveReplayWheelGestures.ts',
+  ],
+  setIsCanvasWheelGestureCaptureActive: ['~/hooks/useTrackpadGestures.ts'],
+  setWorkspaceViewport: [
+    'src/contexts/workspace/presentation/renderer/store/canvasStoreContext.tsx',
+    'src/contexts/workspace/presentation/renderer/store/workspaceDocumentCommands.ts',
+  ],
 }
 
 function trackedSourceFiles(): string[] {
@@ -130,13 +214,14 @@ describe('canvas document channels', () => {
 })
 
 // Decision 7 and 8 of S7 (#647): a hook gets the node writer from `useCanvasNodeWriter()`, not as a
-// parameter. Plain (non-hook) action functions keep taking it. The hooks that still declare one are
-// listed; each pull request of the slice shortens the list, and PR 9 leaves it empty. The check
+// parameter. Plain (non-hook) action functions keep taking it. The hooks that declared one were
+// listed; each pull request of the slice shortened the list, and PR 9 left it empty. The check
 // reads what a hook declares, not what it is called: a parameter, a property of a destructured
 // parameter (under whatever local name), a property read from an object parameter (`props.x`,
 // `nodeStore.x` on a destructured `nodeStore`, `const { x } = props`), a member of a parameter type
 // (inline, or an interface or alias of the same file, with its `extends`), or a parameter type that
-// names a writer: `Store['setNodes']`, `Pick<Store, 'setNodes'>`, `CanvasNodeWriter`. So
+// names a writer: `Store['setNodes']`, `Pick<Store, 'setNodes'>`, `CanvasNodeWriter`,
+// `UpdateCanvasDocument`, `ReturnType<typeof useCanvasNodeWriter>`. So
 // `const write = props.updateCanvasDocument`, `{ updateCanvasDocument: write }` and
 // `write: CanvasNodeWriter['updateNodes']` are caught like `updateCanvasDocument`.
 const WRITER_NAMES = new Set(['setNodes', 'updateNodes', 'updateCanvasDocument'])
@@ -204,11 +289,24 @@ function declaredWriterNames(
         found.add('updateNodes')
         found.add('updateCanvasDocument')
       }
+      // The exported alias of the writer's document write (S7 PR 8).
+      if (node.typeName.text === 'UpdateCanvasDocument') {
+        found.add('updateCanvasDocument')
+      }
       // A parameter typed by an interface or alias of the same file: its members are declared too.
       const declaration = localTypes.get(node.typeName.text)
       if (declaration) {
         visitType(declaration)
       }
+    }
+    // `ReturnType<typeof useCanvasNodeWriter>` is the writer too.
+    if (
+      ts.isTypeQueryNode(node) &&
+      ts.isIdentifier(node.exprName) &&
+      node.exprName.text === 'useCanvasNodeWriter'
+    ) {
+      found.add('updateNodes')
+      found.add('updateCanvasDocument')
     }
     // `interface P extends Q`, with `Q` of the same file.
     if (ts.isExpressionWithTypeArguments(node) && ts.isIdentifier(node.expression)) {
@@ -325,75 +423,16 @@ function hooksDeclaringWriterParameters(source: string, fileName = 'source.ts'):
   return hooks.sort()
 }
 
-// The hooks under `workspaceCanvas/` that still take the node writer as a parameter, as
-// `~/<file>#<hook>:<name>`. Do not add a line: take the writer from `useCanvasNodeWriter()`.
-const HOOKS_WITH_WRITER_PARAMETERS: readonly string[] = [
-  '~/collapse/useCanvasCollapse.ts#useCanvasCollapse:updateCanvasDocument',
-  '~/hooks/useAgentLauncher.ts#useWorkspaceCanvasAgentLauncher:updateCanvasDocument',
-  '~/hooks/useAgentNodeLifecycle.ts#useWorkspaceCanvasAgentNodeLifecycle:setNodes',
-  '~/hooks/useAgentNodeSessionControls.ts#useAgentNodeSessionControls:setNodes',
-  '~/hooks/useAgentNodeSessionSwitch.ts#useAgentNodeSessionSwitch:setNodes',
-  '~/hooks/useArrange.ts#useWorkspaceCanvasArrange:updateCanvasDocument',
-  '~/hooks/useCanvasAgentSupport.ts#useWorkspaceCanvasAgentSupport:setNodes',
-  '~/hooks/useCanvasAgentSupport.ts#useWorkspaceCanvasAgentSupport:updateCanvasDocument',
-  '~/hooks/useCanvasImageImport.ts#useWorkspaceCanvasImageImport:updateCanvasDocument',
-  '~/hooks/useCanvasMenuActions.ts#useWorkspaceCanvasMenuActions:updateCanvasDocument',
-  '~/hooks/useCanvasRoleUi.ts#useWorkspaceCanvasRoleUi:setNodes',
-  '~/hooks/useCanvasRoleUi.ts#useWorkspaceCanvasRoleUi:updateCanvasDocument',
-  '~/hooks/useCanvasRuntimeBindings.ts#useWorkspaceCanvasRuntimeBindings:setNodes',
-  '~/hooks/useCanvasRuntimeIntegrations.ts#useWorkspaceCanvasRuntimeIntegrations:setNodes',
-  '~/hooks/useCanvasShortcutActions.ts#useWorkspaceCanvasShortcutActions:updateCanvasDocument',
-  '~/hooks/useCanvasSpaceExplorer.ts#useCanvasSpaceExplorer:setNodes',
-  '~/hooks/useCanvasSpaceExplorer.ts#useCanvasSpaceExplorer:updateCanvasDocument',
-  '~/hooks/useCanvasTaskSupport.ts#useWorkspaceCanvasTaskSupport:setNodes',
-  '~/hooks/useCanvasTaskSupport.ts#useWorkspaceCanvasTaskSupport:updateCanvasDocument',
-  '~/hooks/useCanvasTaskUi.ts#useWorkspaceCanvasTaskUi:setNodes',
-  '~/hooks/useCanvasTaskUi.ts#useWorkspaceCanvasTaskUi:updateCanvasDocument',
-  '~/hooks/useCanvasTaskWindows.ts#useWorkspaceCanvasTaskWindows:setNodes',
-  '~/hooks/useCanvasTaskWindows.ts#useWorkspaceCanvasTaskWindows:updateCanvasDocument',
-  '~/hooks/useCreatedNodePublisher.ts#useCreatedNodePublisher:setNodes',
-  '~/hooks/useFilesystemNodes.ts#useFilesystemNodes:setNodes',
-  '~/hooks/useFilesystemNodes.ts#useFilesystemNodes:updateCanvasDocument',
-  '~/hooks/useInteractions.flowNodeCreation.ts#useWorkspaceCanvasFlowNodeCreation:updateCanvasDocument',
-  '~/hooks/useInteractions.pasteHandlers.ts#useWorkspaceCanvasPasteHandlers:updateCanvasDocument',
-  '~/hooks/useInteractions.quickMenuActions.ts#useWorkspaceCanvasQuickMenuActions:updateCanvasDocument',
-  '~/hooks/useInteractions.terminalCreation.ts#useWorkspaceCanvasTerminalCreation:updateCanvasDocument',
-  '~/hooks/useInteractions.ts#useWorkspaceCanvasInteractions:updateCanvasDocument',
-  '~/hooks/useInteractions.websiteContextMenu.ts#useWebsiteNodeContextMenuCreation:updateCanvasDocument',
-  '~/hooks/useNodesStore.createFilesystemNodes.ts#useWorkspaceCanvasFilesystemNodeCreation:setNodes',
-  '~/hooks/useNodesStore.createNodes.ts#useWorkspaceCanvasNodeCreation:setNodes',
-  '~/hooks/useNodesStore.createRoleNode.ts#useWorkspaceCanvasRoleNodeCreation:setNodes',
-  '~/hooks/useNodesStore.createWebsiteNode.ts#useWorkspaceCanvasWebsiteNodeCreation:setNodes',
-  '~/hooks/useNodesStore.noteMutations.ts#useWorkspaceCanvasNoteNodeMutations:setNodes',
-  '~/hooks/useNodesStore.roleMutations.ts#useWorkspaceCanvasRoleNodeMutations:setNodes',
-  '~/hooks/useNodesStore.terminalAgentOverlay.ts#useTerminalAgentOverlayMutations:setNodes',
-  '~/hooks/useNodesStore.websiteMutations.ts#useWorkspaceCanvasWebsiteNodeMutations:setNodes',
-  '~/hooks/useNoteToTaskConversion.ts#useWorkspaceCanvasNoteToTaskConversion:updateCanvasDocument',
-  '~/hooks/usePtyTaskCompletion.ts#useWorkspaceCanvasPtyTaskCompletion:setNodes',
-  '~/hooks/useRoleActions.ts#useWorkspaceCanvasRoleActions:setNodes',
-  '~/hooks/useRoleActions.ts#useWorkspaceCanvasRoleActions:updateCanvasDocument',
-  '~/hooks/useSpaceDirectoryOps.ts#useWorkspaceCanvasSpaceDirectoryOps:updateCanvasDocument',
-  '~/hooks/useSpaceDrag.ts#useWorkspaceCanvasSpaceDrag:updateCanvasDocument',
-  '~/hooks/useSpaceExplorer.quickPreviewActions.ts#useWorkspaceCanvasSpaceExplorerQuickPreviewActions:setNodes',
-  '~/hooks/useSpaceExplorer.ts#useWorkspaceCanvasSpaceExplorer:setNodes',
-  '~/hooks/useSpaceExplorer.ts#useWorkspaceCanvasSpaceExplorer:updateCanvasDocument',
-  '~/hooks/useSpaceOwnership.applyDrop.ts#useWorkspaceCanvasApplyOwnershipForDrop:updateCanvasDocument',
-  '~/hooks/useSpaceOwnership.ts#useWorkspaceCanvasSpaceOwnership:updateCanvasDocument',
-  '~/hooks/useSpaces.createChildSpace.ts#useWorkspaceCanvasCreateChildSpace:updateCanvasDocument',
-  '~/hooks/useSpaces.createSpace.ts#useWorkspaceCanvasCreateSpace:updateCanvasDocument',
-  '~/hooks/useSpaces.ts#useWorkspaceCanvasSpaces:updateCanvasDocument',
-  '~/hooks/useTaskActions.ts#useWorkspaceCanvasTaskActions:setNodes',
-  '~/hooks/useTaskActions.ts#useWorkspaceCanvasTaskActions:updateCanvasDocument',
-  '~/hooks/useTaskEditor.ts#useWorkspaceCanvasTaskEditor:setNodes',
-  '~/hooks/useTaskNodeCreation.ts#useWorkspaceCanvasTaskNodeCreation:updateCanvasDocument',
-  '~/hooks/useTerminalAgentSessionActions.ts#useTerminalAgentSessionActions:setNodes',
-  '~/hooks/useWebsiteWindowOpenUrlNodeCreation.ts#useWebsiteWindowOpenUrlNodeCreation:updateCanvasDocument',
-  '~/hooks/useWorkspaceDocumentOpening.ts#useWorkspaceDocumentOpening:setNodes',
-  '~/hooks/useWorkspaceDocumentOpening.ts#useWorkspaceDocumentOpening:updateCanvasDocument',
-]
+// The hooks under the renderer tree that take the node writer as a parameter, as
+// `<file>#<hook>:<name>` (`~/` stands for `workspaceCanvas/`). S7 PR 9 emptied the list: every hook takes the writer from
+// `useCanvasNodeWriter()` (or `useCanvasDocumentCommands()`), so a parameter cannot come back.
+// Do not add a line.
+const HOOKS_WITH_WRITER_PARAMETERS: readonly string[] = []
+
+const RENDERER_DIR = 'src/contexts/workspace/presentation/renderer/'
 
 describe('hooks do not take the node writer as a parameter', () => {
-  const canvasFiles = trackedSourceFiles().filter(file => file.startsWith(CANVAS_DIR))
+  const canvasFiles = trackedSourceFiles().filter(file => file.startsWith(RENDERER_DIR))
 
   it('flags a parameter, a destructured property, an alias and an inline type', () => {
     const flagged = (source: string) => hooksDeclaringWriterParameters(source)
@@ -430,6 +469,12 @@ describe('hooks do not take the node writer as a parameter', () => {
     expect(flagged("export function useA({ commit }: { commit: Store['setNodes'] }) {}")).toEqual([
       'useA:setNodes',
     ])
+    expect(flagged('export function useA(write: UpdateCanvasDocument) {}')).toEqual([
+      'useA:updateCanvasDocument',
+    ])
+    expect(
+      flagged('export function useA(writer: ReturnType<typeof useCanvasNodeWriter>) {}'),
+    ).toEqual(['useA:updateCanvasDocument', 'useA:updateNodes'])
     expect(flagged('export function useA(writer: CanvasNodeWriter) {}')).toEqual([
       'useA:updateCanvasDocument',
       'useA:updateNodes',
@@ -459,22 +504,20 @@ describe('hooks do not take the node writer as a parameter', () => {
     ])
   })
 
-  // The five hooks that receive the writer inside a `nodeStore` or an options object, which the
-  // first version of the check did not see (found in review). They are in the list because later
-  // pull requests remove them.
-  it.each([
-    ['hooks/useFilesystemNodes.ts', 'useFilesystemNodes'],
-    ['hooks/useCanvasRoleUi.ts', 'useWorkspaceCanvasRoleUi'],
-    ['hooks/useCanvasSpaceExplorer.ts', 'useCanvasSpaceExplorer'],
-    ['hooks/useCanvasRuntimeIntegrations.ts', 'useWorkspaceCanvasRuntimeIntegrations'],
-    ['hooks/useInteractions.quickMenuActions.ts', 'useWorkspaceCanvasQuickMenuActions'],
-  ])('finds the writer that %s receives inside an object parameter', (file, hook) => {
-    const found = hooksDeclaringWriterParameters(readFileSync(CANVAS_DIR + file, 'utf8'), file)
+  // The shapes the first version of the check missed (found in review) and that the hooks of PR 9
+  // used: the writer inside an options object that the hook reads or destructures.
+  it('flags the writer that a hook receives inside an options object', () => {
+    const flagged = (source: string) => hooksDeclaringWriterParameters(source)
 
-    expect(found.some(entry => entry.startsWith(`${hook}:`))).toBe(true)
-    expect(HOOKS_WITH_WRITER_PARAMETERS.some(entry => entry.startsWith(`~/${file}#${hook}:`))).toBe(
-      true,
-    )
+    expect(
+      flagged(
+        'interface Options { updateCanvasDocument: UpdateCanvasDocument }\n' +
+          'export function useA(options: Options) { const write = options.updateCanvasDocument }',
+      ),
+    ).toEqual(['useA:updateCanvasDocument'])
+    expect(flagged('export function useA({ setNodes, other }: Options) {}')).toEqual([
+      'useA:setNodes',
+    ])
   })
 
   it('does not flag what Decision 8 allows', () => {
@@ -493,15 +536,106 @@ describe('hooks do not take the node writer as a parameter', () => {
     expect(flagged('export function useA(props: P) { return props.other }')).toEqual([])
   })
 
-  it('lists exactly the hooks under workspaceCanvas that still declare one', () => {
+  it('finds no hook under the renderer tree that declares one', () => {
     expect(canvasFiles.length).toBeGreaterThan(300)
 
     const declared = canvasFiles.flatMap(file =>
       hooksDeclaringWriterParameters(readFileSync(file, 'utf8'), file).map(
-        hook => `~/${file.slice(CANVAS_DIR.length)}#${hook}`,
+        hook =>
+          `${file.startsWith(CANVAS_DIR) ? `~/${file.slice(CANVAS_DIR.length)}` : file}#${hook}`,
       ),
     )
 
     expect(declared.sort()).toEqual([...HOOKS_WITH_WRITER_PARAMETERS].sort())
+  })
+})
+
+// Decision 7 of S7 (#647), Invariant 1: the document holds no canvas-only field. `selected`,
+// `dragHandle` and `dragging` exist only in the view handed to React Flow, which two files derive
+// from committed nodes: the decoration and the live overlay (`canvasLiveNodes.ts`) and the
+// collapse projection (`canvasCollapse.ts`). An object literal that spreads an object and sets one
+// of the three is how such a field gets copied onto a node, so it may appear nowhere else.
+const CANVAS_ONLY_FIELDS = new Set(['selected', 'dragHandle', 'dragging'])
+const RENDERER_UTILS_DIR = 'src/contexts/workspace/presentation/renderer/utils/'
+const CANVAS_VIEW_FILES = [
+  `${RENDERER_UTILS_DIR}canvasCollapse.ts`,
+  `${RENDERER_UTILS_DIR}canvasLiveNodes.ts`,
+]
+
+/** The canvas-only fields that object literals of `source` set next to a spread. */
+function canvasOnlyFieldsSetBySpreadLiterals(source: string, fileName = 'source.ts'): string[] {
+  const file = ts.createSourceFile(
+    fileName,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TSX,
+  )
+  const found = new Set<string>()
+  const visit = (node: ts.Node) => {
+    if (
+      ts.isObjectLiteralExpression(node) &&
+      node.properties.some(property => ts.isSpreadAssignment(property))
+    ) {
+      for (const property of node.properties) {
+        if (ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property)) {
+          const name = propertyNameText(property.name)
+          if (name !== null && CANVAS_ONLY_FIELDS.has(name)) {
+            found.add(name)
+          }
+        }
+      }
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(file)
+  return [...found].sort()
+}
+
+describe('canvas-only fields are set only where the view is derived', () => {
+  it('flags a spread literal that sets one, however it is written', () => {
+    const flagged = (source: string) => canvasOnlyFieldsSetBySpreadLiterals(source)
+
+    expect(flagged('const a = { ...node, selected: true }')).toEqual(['selected'])
+    expect(flagged('const a = { ...node, dragHandle: existing.dragHandle }')).toEqual([
+      'dragHandle',
+    ])
+    expect(flagged('const a = { ...node, ...(x ? { dragging: true } : {}), dragging }')).toEqual([
+      'dragging',
+    ])
+    expect(flagged("const a = { ...node, 'selected': false, dragging }")).toEqual([
+      'dragging',
+      'selected',
+    ])
+    expect(flagged('const a = { ...node, selected }')).toEqual(['selected'])
+    // The spread need not come first.
+    expect(flagged('const a = { selected: true, ...node }')).toEqual(['selected'])
+  })
+
+  it('does not flag a literal that cannot copy a field onto a node', () => {
+    const flagged = (source: string) => canvasOnlyFieldsSetBySpreadLiterals(source)
+
+    // No spread: a fixture or a record of its own, not a node carried forward.
+    expect(flagged('const a = { selected: true, id }')).toEqual([])
+    // A spread with other fields, and reading the fields.
+    expect(flagged('const a = { ...node, position, data: { ...node.data, title } }')).toEqual([])
+    expect(flagged('const isSelected = node.selected === true')).toEqual([])
+    expect(flagged('type T = { selected: boolean }')).toEqual([])
+  })
+
+  it('finds them only in the decoration and the collapse projection', () => {
+    const holders = trackedSourceFiles()
+      .filter(file => {
+        const text = readFileSync(file, 'utf8')
+        // A spread literal that sets a field has `...` and the field's name in its text, so parse
+        // only those files: the result is the same, and the check does not parse the whole tree.
+        if (!text.includes('...') || ![...CANVAS_ONLY_FIELDS].some(field => text.includes(field))) {
+          return false
+        }
+        return canvasOnlyFieldsSetBySpreadLiterals(text, file).length > 0
+      })
+      .sort()
+
+    expect(holders).toEqual(CANVAS_VIEW_FILES)
   })
 })

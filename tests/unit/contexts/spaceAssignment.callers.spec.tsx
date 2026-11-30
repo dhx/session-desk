@@ -43,7 +43,6 @@ import {
   expectsEveryAssignedNodeInTheDocument,
   recordAssignmentsAgainst,
   writeCreatedNode,
-  type Updater,
 } from '../../support/pushAwayCallerHarness'
 import { createStoreBackedChannels } from '../../support/workspaceCanvasStoreHarness'
 import type { WorkspaceDocument } from '../../../src/contexts/workspace/presentation/renderer/store/workspaceDocument'
@@ -143,7 +142,6 @@ const PANE_MENU = { kind: 'pane', x: 20, y: 20, flowX: 400, flowY: 300 } as cons
 
 // Arguments are built once, as the canvas's are, so that a callback is rebuilt only when its own
 // dependencies change and a missing writer shows.
-const setNodes = vi.fn()
 const onSpacesChange = vi.fn()
 const onShowMessage = vi.fn()
 const onRequestPersistFlush = vi.fn()
@@ -155,13 +153,13 @@ const createTaskNode = vi.fn(() => createdInShownDocument())
 const createRoleNode = vi.fn(() => createdInShownDocument())
 const metrics = { fontSize: 13 }
 const launcherSettings = { ...DEFAULT_AGENT_SETTINGS, defaultProvider: 'codex' }
+const readAgentSettings = () => launcherSettings
 const roleSettings = {
   ...DEFAULT_AGENT_SETTINGS,
   projectRolesByWorkspaceId: { workspace: [{ id: 'role', name: 'Role', promptTemplate: 'x' }] },
 }
 const buildAgentNodeTitle = () => 'Agent'
 const launchAgentInNode = vi.fn()
-const updateRoleProvider = vi.fn()
 const updateRoleInput = vi.fn()
 const appendRoleRunRecord = vi.fn()
 const taskTagOptions: string[] = []
@@ -221,8 +219,7 @@ describe('the push-away of the interactions as the canvas composes them', () => 
     createWebsiteNode,
     onShowMessage,
   }
-  const useInteractionsUnderTest = (updateCanvasDocument: Updater) =>
-    useWorkspaceCanvasInteractions({ ...interactionParams, updateCanvasDocument } as never)
+  const useInteractionsUnderTest = () => useWorkspaceCanvasInteractions(interactionParams as never)
 
   it('gives the note created by a double click its workspace writer', async () => {
     await expectsWriterOfTheRender({
@@ -315,8 +312,7 @@ describe('the push-away of the interaction callers', () => {
   it('gives the note at a flow point its workspace writer', async () => {
     await expectsWriterOfTheRender({
       assign: assignMock,
-      useHook: updateCanvasDocument =>
-        useWorkspaceCanvasFlowNodeCreation({ ...flowParams, updateCanvasDocument } as never),
+      useHook: () => useWorkspaceCanvasFlowNodeCreation(flowParams as never),
       invoke: ({ hook }) => hook.createNoteNodeAtFlowPoint({ x: 400, y: 300 }),
       argsOf: assignArgs,
     })
@@ -325,8 +321,7 @@ describe('the push-away of the interaction callers', () => {
   it('gives the website at a flow point its workspace writer', async () => {
     await expectsWriterOfTheRender({
       assign: assignMock,
-      useHook: updateCanvasDocument =>
-        useWorkspaceCanvasFlowNodeCreation({ ...flowParams, updateCanvasDocument } as never),
+      useHook: () => useWorkspaceCanvasFlowNodeCreation(flowParams as never),
       invoke: ({ hook }) => hook.createWebsiteNodeAtFlowPoint({ x: 400, y: 300 }),
       argsOf: assignArgs,
     })
@@ -335,8 +330,7 @@ describe('the push-away of the interaction callers', () => {
   it('gives the note from the pane menu its workspace writer', async () => {
     await expectsWriterOfTheRender({
       assign: assignMock,
-      useHook: updateCanvasDocument =>
-        useWorkspaceCanvasFlowNodeCreation({ ...flowParams, updateCanvasDocument } as never),
+      useHook: () => useWorkspaceCanvasFlowNodeCreation(flowParams as never),
       invoke: ({ hook, ui }) => {
         ui.openContextMenu(PANE_MENU)
         return hook.createNoteNodeFromContextMenu()
@@ -348,8 +342,7 @@ describe('the push-away of the interaction callers', () => {
   it('gives the website from the pane menu its workspace writer', async () => {
     await expectsWriterOfTheRender({
       assign: assignMock,
-      useHook: updateCanvasDocument =>
-        useWebsiteNodeContextMenuCreation({ ...flowParams, updateCanvasDocument } as never),
+      useHook: () => useWebsiteNodeContextMenuCreation(flowParams as never),
       invoke: ({ hook, ui }) => {
         ui.openContextMenu(PANE_MENU)
         return hook()
@@ -371,8 +364,7 @@ describe('the push-away of the interaction callers', () => {
   it('gives the quick URL command its workspace writer', async () => {
     await expectsWriterOfTheRender({
       assign: assignMock,
-      useHook: updateCanvasDocument =>
-        useWorkspaceCanvasQuickMenuActions({ ...quickParams, updateCanvasDocument } as never),
+      useHook: () => useWorkspaceCanvasQuickMenuActions(quickParams as never),
       invoke: ({ hook, ui }) => {
         ui.openContextMenu(PANE_MENU)
         return hook.runQuickCommand({
@@ -388,8 +380,7 @@ describe('the push-away of the interaction callers', () => {
   it('gives the quick phrase its workspace writer', async () => {
     await expectsWriterOfTheRender({
       assign: assignMock,
-      useHook: updateCanvasDocument =>
-        useWorkspaceCanvasQuickMenuActions({ ...quickParams, updateCanvasDocument } as never),
+      useHook: () => useWorkspaceCanvasQuickMenuActions(quickParams as never),
       invoke: ({ hook, ui }) => {
         ui.openContextMenu(PANE_MENU)
         return hook.insertQuickPhrase({ content: 'hello' } as never)
@@ -401,8 +392,7 @@ describe('the push-away of the interaction callers', () => {
   it('gives the quick terminal command its workspace writer', async () => {
     await expectsWriterOfTheRender({
       assign: assignMock,
-      useHook: updateCanvasDocument =>
-        useWorkspaceCanvasQuickMenuActions({ ...quickParams, updateCanvasDocument } as never),
+      useHook: () => useWorkspaceCanvasQuickMenuActions(quickParams as never),
       invoke: ({ hook, ui }) => {
         ui.openContextMenu(PANE_MENU)
         return hook.runQuickCommand({ kind: 'command', command: 'ls', title: 'ls' } as never)
@@ -414,7 +404,7 @@ describe('the push-away of the interaction callers', () => {
   it('gives the pane terminal creation its workspace writer', async () => {
     await expectsWriterOfTheRender({
       assign: assignMock,
-      useHook: updateCanvasDocument =>
+      useHook: () =>
         useWorkspaceCanvasTerminalCreation({
           ...flowParams,
           workspacePath: '/repo',
@@ -423,7 +413,6 @@ describe('the push-away of the interaction callers', () => {
           terminalDisplayMetrics: metrics,
           createNodeForSession,
           onShowMessage,
-          updateCanvasDocument,
         } as never),
       invoke: ({ hook }) => hook.createTerminalNodeAtFlowPoint({ x: 1, y: 2 }),
       argsOf: terminalArgs,
@@ -440,14 +429,13 @@ describe('the push-away of the interaction callers', () => {
     }
     await expectsWriterOfTheRender({
       assign: assignMock,
-      useHook: updateCanvasDocument =>
+      useHook: () =>
         useWorkspaceCanvasPasteHandlers({
           ...flowParams,
           canvasRef,
           reactFlow,
           createImageNode,
           websiteWindowPasteEnabled: true,
-          updateCanvasDocument,
         } as never),
       invoke: ({ hook }) => hook.handleCanvasPaste(event as never),
       argsOf: assignArgs,
@@ -457,13 +445,12 @@ describe('the push-away of the interaction callers', () => {
   it('gives the website opened from a website window its workspace writer', async () => {
     await expectsWriterOfTheRender({
       assign: assignMock,
-      useHook: updateCanvasDocument =>
+      useHook: () =>
         useWebsiteWindowOpenUrlNodeCreation({
           ...flowParams,
           canvasRef,
           reactFlow,
           enabled: true,
-          updateCanvasDocument,
         } as never),
       invoke: () =>
         window.dispatchEvent(
@@ -499,16 +486,13 @@ describe('the push-away of the interaction callers', () => {
       api.opencoveApi = { workspace: { writeCanvasImage: vi.fn(async () => undefined) } }
       await expectsWriterOfTheRender({
         assign: assignMock,
-        useHook: updateCanvasDocument =>
+        useHook: () =>
           useWorkspaceCanvasImageImport({
             workspaceId: 'workspace',
             canvasRef,
             reactFlow,
-            setNodes,
-            onSpacesChange,
             createImageNode,
             standardWindowSizeBucket: 'regular',
-            updateCanvasDocument,
           } as never),
         invoke: async ({ hook }) => {
           const before = assignMock.mock.calls.length
@@ -546,14 +530,13 @@ describe('the push-away of the interaction callers', () => {
     }
     await expectsWriterOfTheRender({
       assign: assignMock,
-      useHook: updateCanvasDocument =>
+      useHook: () =>
         useWorkspaceCanvasPasteHandlers({
           ...flowParams,
           canvasRef,
           reactFlow,
           createImageNode,
           websiteWindowPasteEnabled: true,
-          updateCanvasDocument,
         } as never),
       invoke: async ({ hook }) => {
         const before = assignMock.mock.calls.length
@@ -565,7 +548,7 @@ describe('the push-away of the interaction callers', () => {
   })
 
   describe('the shortcuts', () => {
-    function shortcutParams(updateCanvasDocument: Updater) {
+    function shortcutParams() {
       return {
         closeNode: vi.fn(),
         enabled: true,
@@ -578,7 +561,6 @@ describe('the push-away of the interaction callers', () => {
         reactFlow,
         spaceNavigationAnchorIdRef: { current: null },
         onSpacesChange,
-        updateCanvasDocument,
         nodeCreation: { createNodeForSession, createNoteNode },
         launchAgentAtFlowPosition: vi.fn(),
         createSpaceFromSelectedNodes: vi.fn(),
@@ -598,8 +580,7 @@ describe('the push-away of the interaction callers', () => {
     it('gives the note shortcut its workspace writer', async () => {
       await expectsWriterOfTheRender({
         assign: assignMock,
-        useHook: updateCanvasDocument =>
-          useWorkspaceCanvasShortcutActions(shortcutParams(updateCanvasDocument)),
+        useHook: () => useWorkspaceCanvasShortcutActions(shortcutParams()),
         invoke: () => shortcutArgs().createNoteAtViewportCenter(),
         argsOf: assignArgs,
       })
@@ -608,8 +589,7 @@ describe('the push-away of the interaction callers', () => {
     it('gives the terminal shortcut its workspace writer', async () => {
       await expectsWriterOfTheRender({
         assign: assignMock,
-        useHook: updateCanvasDocument =>
-          useWorkspaceCanvasShortcutActions(shortcutParams(updateCanvasDocument)),
+        useHook: () => useWorkspaceCanvasShortcutActions(shortcutParams()),
         invoke: () => shortcutArgs().createTerminalAtViewportCenter(),
         argsOf: terminalArgs,
       })
@@ -621,14 +601,13 @@ describe('the push-away of the task and role callers', () => {
   it('gives the task created at a point its workspace writer', async () => {
     await expectsWriterOfTheRender({
       assign: assignMock,
-      useHook: updateCanvasDocument =>
+      // The writer is the provider's (`useCanvasNodeWriter`), not a parameter (S7, PR 7).
+      useHook: () =>
         useWorkspaceCanvasTaskNodeCreation({
           workspaceId: 'workspace',
-          setNodes,
           onSpacesChange,
           standardWindowSizeBucket: 'regular',
           createTaskNode,
-          updateCanvasDocument,
         } as never),
       invoke: ({ hook }) => hook.createTaskAtPoint({ x: 400, y: 300 }),
       argsOf: assignArgs,
@@ -637,51 +616,37 @@ describe('the push-away of the task and role callers', () => {
   })
 
   describe('the task agent', () => {
-    const taskRefs = () => ({
-      runTaskAgentRef: { current: vi.fn() },
-      resumeTaskAgentSessionRef: { current: vi.fn() },
-      removeTaskAgentSessionRecordRef: { current: vi.fn() },
-      updateTaskStatusRef: { current: vi.fn() },
-      quickUpdateTaskTitleRef: { current: vi.fn() },
-      quickUpdateTaskRequirementRef: { current: vi.fn() },
-    })
-    function useTaskActionsUnderTest(
-      updateCanvasDocument: Updater,
-      refs: ReturnType<typeof taskRefs>,
-    ) {
+    // The writer is the provider's (`useCanvasNodeWriter`): the hook renders under the canvas store
+    // of the workspace shown, so it writes the workspace of its render.
+    function useTaskActionsUnderTest() {
       return useWorkspaceCanvasTaskActions({
-        setNodes,
         onSpacesChange,
         createNodeForSession,
         buildAgentNodeTitle,
         launchAgentInNode,
-        agentSettings: DEFAULT_AGENT_SETTINGS,
+        readAgentSettings,
+        readTerminalDisplayCalibration: () => null,
         workspaceId: 'workspace',
         workspacePath: '/repo',
         taskTagOptions,
-        terminalDisplayMetrics: metrics,
-        updateCanvasDocument,
-        ...refs,
       } as never)
     }
 
     it('gives the task run its workspace writer', async () => {
-      const refs = taskRefs()
       await expectsWriterOfTheRender({
         assign: assignMock,
-        useHook: updateCanvasDocument => useTaskActionsUnderTest(updateCanvasDocument, refs),
-        invoke: () => refs.runTaskAgentRef.current('task' as never),
+        useHook: () => useTaskActionsUnderTest(),
+        invoke: ({ hook }) => hook.runTaskAgent('task'),
         argsOf: () => lastCall(runTaskAgentAction)[1] as Record<string, unknown> | undefined,
         absent: ['onSpacesChange'],
       })
     })
 
     it('gives the task resume its workspace writer', async () => {
-      const refs = taskRefs()
       await expectsWriterOfTheRender({
         assign: assignMock,
-        useHook: updateCanvasDocument => useTaskActionsUnderTest(updateCanvasDocument, refs),
-        invoke: () => refs.resumeTaskAgentSessionRef.current('task' as never, 'record' as never),
+        useHook: () => useTaskActionsUnderTest(),
+        invoke: ({ hook }) => hook.resumeTaskAgentSession('task', 'record'),
         argsOf: () =>
           lastCall(resumeTaskAgentSessionAction)[2] as Record<string, unknown> | undefined,
         absent: ['onSpacesChange'],
@@ -718,46 +683,30 @@ describe('the push-away of the task and role callers', () => {
     // callback that lists it, and hide a writer missing from the same list.
     const readRoleDocument = () => ({ ...EMPTY_DOCUMENT, spaces: [TARGET] })
 
-    function makeActionRefs() {
-      return new Proxy(
-        {},
-        {
-          get(target: Record<string, unknown>, key: string) {
-            return (target[key] ??= { current: vi.fn() })
-          },
-        },
-      ) as unknown as Record<string, { current: Mock }>
-    }
-
-    function useRoleActionsUnderTest(
-      updateCanvasDocument: Updater,
-      actionRefs: Record<string, { current: Mock }>,
-    ) {
+    // The writer is the provider's (`useCanvasNodeWriter`): the hook renders under the canvas store
+    // of the workspace shown, so it writes the workspace of its render.
+    function useRoleActionsUnderTest() {
       return useWorkspaceCanvasRoleActions({
         workspaceId: 'workspace',
         workspacePath: '/repo',
         agentSettings: roleSettings,
+        readAgentSettings: () => roleSettings,
         readDocument: readRoleDocument,
-        setNodes,
         onSpacesChange,
         onShowMessage,
         standardWindowSizeBucket: 'regular',
         createRoleNode,
         createNodeForSession,
-        updateRoleProvider,
         updateRoleInput,
         appendRoleRunRecord,
-        actionRefs,
         buildAgentNodeTitle,
-        updateCanvasDocument,
       } as never)
     }
 
     it('gives the role created from the pane menu its workspace writer', async () => {
-      const actionRefs = makeActionRefs()
       await expectsWriterOfTheRender({
         assign: assignMock,
-        useHook: updateCanvasDocument => useRoleActionsUnderTest(updateCanvasDocument, actionRefs),
+        useHook: () => useRoleActionsUnderTest(),
         invoke: ({ hook, ui }) => {
           ui.openContextMenu(PANE_MENU)
           return hook.runProjectRoleFromContextMenu('role')
@@ -768,11 +717,10 @@ describe('the push-away of the task and role callers', () => {
     })
 
     it('gives the role run its workspace writer', async () => {
-      const actionRefs = makeActionRefs()
       await expectsWriterOfTheRender({
         assign: assignMock,
-        useHook: updateCanvasDocument => useRoleActionsUnderTest(updateCanvasDocument, actionRefs),
-        invoke: () => actionRefs.runRoleRef.current('role'),
+        useHook: () => useRoleActionsUnderTest(),
+        invoke: ({ hook }) => hook.runRole('role'),
         argsOf: () => lastCall(runRoleNodeAction)[2] as Record<string, unknown> | undefined,
         absent: ['onSpacesChange'],
       })
@@ -808,7 +756,7 @@ describe('the push-away of the task and role callers', () => {
         projectRoles: [{ id: 'role', name: 'Role', promptTemplate: 'x', outputFormat: '' }],
         readDocument,
         // The flush rides on the write that records the run, as the node store takes it.
-        setNodes: vi.fn((_updater, options) => {
+        updateNodes: vi.fn((_updater, options) => {
           if (options?.flush) {
             onRequestPersistFlush()
           }
@@ -841,34 +789,24 @@ describe('the push-away of the task and role callers', () => {
 // writer that does nothing, none, or one of an earlier render fails here, not only in E2E.
 describe('the push-away through the carriers of the canvas', () => {
   it('gives the role of the role UI its workspace writer', async () => {
-    const actionRefs = new Proxy(
-      {},
-      {
-        get(target: Record<string, unknown>, key: string) {
-          return (target[key] ??= { current: vi.fn() })
-        },
-      },
-    )
     const agentSupport = { buildAgentNodeTitle }
+    // The writer is the provider's (`useCanvasNodeWriter`), not the node store's (S7, PR 6).
     await expectsWriterOfTheRender({
       assign: assignMock,
-      useHook: updateCanvasDocument =>
+      useHook: () =>
         useWorkspaceCanvasRoleUi({
           workspaceId: 'workspace',
           workspacePath: '/repo',
           agentSettings: roleSettings,
+          readAgentSettings: () => roleSettings,
           nodeStore: {
-            setNodes,
-            updateCanvasDocument,
             createRoleNode,
             createNodeForSession,
-            updateRoleProvider,
             updateRoleInput,
             appendRoleRunRecord,
           },
           agentSupport,
           onShowMessage,
-          actionRefs,
         } as never),
       invoke: ({ hook, ui }) => {
         ui.openContextMenu(PANE_MENU)
@@ -880,41 +818,25 @@ describe('the push-away through the carriers of the canvas', () => {
   })
 
   describe('the task UI', () => {
-    const makeActionRefs = () =>
-      new Proxy(
-        {},
-        {
-          get(target: Record<string, unknown>, key: string) {
-            return (target[key] ??= { current: vi.fn() })
-          },
-        },
-      ) as unknown as Record<string, { current: Mock }>
-    const useTaskUiUnderTest = (
-      updateCanvasDocument: Updater,
-      actionRefs: Record<string, { current: Mock }>,
-    ) =>
+    const useTaskUiUnderTest = () =>
       useWorkspaceCanvasTaskUi({
         agentTaskTagOptions: taskTagOptions,
-        updateCanvasDocument,
-        setNodes,
         createNodeForSession,
         buildAgentNodeTitle,
         launchAgentInNode,
-        agentSettings: DEFAULT_AGENT_SETTINGS,
+        readAgentSettings,
+        readTerminalDisplayCalibration: () => null,
         workspaceId: 'workspace',
         workspacePath: '/repo',
-        actionRefs,
-        terminalDisplayMetrics: metrics,
         standardWindowSizeBucket: 'regular',
         createTaskNode,
         closeNode: vi.fn(),
       } as never)
 
     it('gives the task created at a point its workspace writer', async () => {
-      const actionRefs = makeActionRefs()
       await expectsWriterOfTheRender({
         assign: assignMock,
-        useHook: updateCanvasDocument => useTaskUiUnderTest(updateCanvasDocument, actionRefs),
+        useHook: () => useTaskUiUnderTest(),
         invoke: ({ hook }) => hook.createTaskAtPoint({ x: 400, y: 300 }),
         argsOf: assignArgs,
         flush: 'document',
@@ -922,11 +844,10 @@ describe('the push-away through the carriers of the canvas', () => {
     })
 
     it('gives the task run its workspace writer', async () => {
-      const actionRefs = makeActionRefs()
       await expectsWriterOfTheRender({
         assign: assignMock,
-        useHook: updateCanvasDocument => useTaskUiUnderTest(updateCanvasDocument, actionRefs),
-        invoke: () => actionRefs.runTaskAgentRef.current('task'),
+        useHook: () => useTaskUiUnderTest(),
+        invoke: ({ hook }) => hook.runTaskAgent('task'),
         argsOf: () => lastCall(runTaskAgentAction)[1] as Record<string, unknown> | undefined,
         absent: ['onSpacesChange'],
       })
@@ -936,19 +857,16 @@ describe('the push-away through the carriers of the canvas', () => {
   it('gives the launched agent of the agent support its workspace writer', async () => {
     await expectsWriterOfTheRender({
       assign: assignMock,
-      useHook: updateCanvasDocument =>
+      useHook: () =>
         useWorkspaceCanvasAgentSupport({
-          setNodes,
           bumpAgentLaunchToken: () => 1,
           isAgentLaunchTokenCurrent: () => true,
-          agentSettings: launcherSettings,
+          readAgentSettings,
+          readTerminalDisplayCalibration: () => null,
           workspaceId: 'workspace',
           workspacePath: '/repo',
-          updateCanvasDocument,
           onShowMessage,
           createNodeForSession,
-          standardWindowSizeBucket: 'regular',
-          terminalDisplayMetrics: metrics,
         } as never),
       invoke: ({ hook }) => hook.launchAgentAtFlowPosition({ x: 400, y: 300 }),
       argsOf: assignArgs,
@@ -961,16 +879,14 @@ describe('the push-away of the agent launcher', () => {
   it('gives the launched agent its workspace writer and flushes once after it', async () => {
     await expectsWriterOfTheRender({
       assign: assignMock,
-      useHook: updateCanvasDocument =>
+      useHook: () =>
         useWorkspaceCanvasAgentLauncher({
-          agentSettings: launcherSettings,
+          readAgentSettings,
           workspaceId: 'workspace',
           workspacePath: '/repo',
           onShowMessage,
           createNodeForSession,
-          standardWindowSizeBucket: 'regular',
           buildAgentNodeTitle,
-          updateCanvasDocument,
         } as never),
       invoke: ({ hook }) => hook.launchAgentAtFlowPosition({ x: 400, y: 300 }),
       argsOf: assignArgs,

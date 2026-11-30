@@ -75,7 +75,8 @@ function storeContext(nodes: unknown[], onRequestPersistFlush = vi.fn()) {
   return {
     nodesRef: channels.nodesRef,
     readDocument: channels.readDocument,
-    setNodes: channels.setNodes,
+    // The plain run functions take the writer as `updateNodes` (S7, PRs 6 and 7).
+    updateNodes: channels.setNodes,
     onRequestPersistFlush,
   }
 }

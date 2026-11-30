@@ -1,11 +1,11 @@
 import React, { useState } from 'react'
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
-import { ReactFlowProvider, useStoreApi, useViewport, type Node } from '@xyflow/react'
+import { ReactFlowProvider, useReactFlow, useStoreApi, useViewport, type Node } from '@xyflow/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { CanvasStoreTestProvider } from '../../support/canvasStoreTestHarness'
 import { DEFAULT_AGENT_SETTINGS } from '@contexts/settings/domain/agentSettings'
 import type { TerminalNodeData } from '@contexts/workspace/presentation/renderer/types'
-import { useWorkspaceCanvasActionRefs } from '@contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useActionRefs'
+import { useComposedCanvasNodeCommands } from '@contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useCanvasNodeCommands'
 import { useWorkspaceCanvasComposedNodeTypes } from '@contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useCanvasNodeTypes'
 import { useWorkspaceCanvasNodeTypes } from '@contexts/workspace/presentation/renderer/components/workspaceCanvas/nodeTypes'
 import { WorkspaceCanvasNodeTypesProvider } from '@contexts/workspace/presentation/renderer/components/workspaceCanvas/nodeTypes.context'
@@ -18,11 +18,16 @@ import {
 } from '@contexts/workspace/presentation/renderer/components/shared/windowCommitProbe'
 
 // Keep every production context consumer, collapse shell, WebsiteNode, WindowHeader and
-// viewport subscription. Only unrelated window bodies (PTY/editor/plugin/etc.) are stubbed.
-vi.mock(
-  '@contexts/workspace/presentation/renderer/components/workspaceCanvas/nodeTypes.terminal',
-  () => ({ WorkspaceCanvasTerminalNodeType: () => null }),
-)
+// viewport subscription. Only unrelated window bodies (PTY/editor/plugin/etc.) are stubbed. The
+// terminal's body, which reads the commands (S7, PR 5), is the production one: only the xterm
+// window under it is stubbed, and counts its renders, so that a body that renders again shows.
+const terminalWindow = vi.hoisted(() => ({ renders: 0 }))
+vi.mock('@contexts/workspace/presentation/renderer/components/TerminalNode', () => ({
+  TerminalNode: () => {
+    terminalWindow.renders++
+    return null
+  },
+}))
 vi.mock(
   '@contexts/workspace/presentation/renderer/components/workspaceCanvas/nodeTypes.note',
   () => ({ WorkspaceCanvasNoteNodeType: () => null }),
@@ -93,11 +98,44 @@ const nodes: Node<TerminalNodeData>[] = [
   position: { x: 0, y: 0 },
   data: { ...base, kind: kind as TerminalNodeData['kind'] },
 }))
-const commands = {
+// The functions that implement the commands, stable as they are in the app: the commands are made
+// of them and renew only when one of them does.
+const implementations = {
+  selectNode: vi.fn(),
+  clearNodeSelection: vi.fn(),
+  requestNodeClose: vi.fn(async () => undefined),
+  requestNodeDelete: vi.fn(),
+  resizeNode: vi.fn(),
   setNodeLabelColorOverride: vi.fn(),
+  updateScrollback: vi.fn(),
+  recordCommandRun: vi.fn(),
+  clearAgentOverlay: vi.fn(),
+  renameTerminalTitle: vi.fn(),
+  copyLastAgentMessage: vi.fn(async () => undefined),
+  reloadAgentSession: vi.fn(async () => undefined),
+  listAgentSessions: vi.fn(async () => []),
+  switchAgentSession: vi.fn(async () => undefined),
+  updateNoteText: vi.fn(),
+  renameNoteTitle: vi.fn(),
   convertNoteToTask: () => false,
-  onShowMessage: vi.fn(),
+  updateWebsiteUrl: vi.fn(),
+  setWebsitePinned: vi.fn(),
+  setWebsiteSession: vi.fn(),
+  setWebsiteMode: vi.fn(),
+  setWebsiteFullscreen: vi.fn(),
+  updateRoleInput: vi.fn(),
+  updateRoleProvider: vi.fn(),
+  runRole: vi.fn(async () => undefined),
+  runTaskAgent: vi.fn(async () => undefined),
+  resumeTaskAgentSession: vi.fn(async () => undefined),
+  removeTaskAgentSessionRecord: vi.fn(),
+  openTaskEditor: vi.fn(),
+  updateTaskTitle: vi.fn(),
+  updateTaskRequirement: vi.fn(),
+  updateTaskStatus: vi.fn(),
 }
+const onShowMessage = vi.fn()
+const readAgentSettings = () => DEFAULT_AGENT_SETTINGS
 const alignment = {
   terminalFontSize: 13,
   terminalFontFamily: null,
@@ -115,14 +153,17 @@ function Canvas() {
   store = useStoreApi()
   const viewport = useViewport()
   const [tick, setTick] = useState(0)
-  const actionRefs = useWorkspaceCanvasActionRefs()
+  const reactFlow = useReactFlow<Node<TerminalNodeData>>()
+  const commands = useComposedCanvasNodeCommands({
+    reactFlow,
+    readAgentSettings,
+    ...implementations,
+  })
   const composed = useWorkspaceCanvasComposedNodeTypes({
-    nodeStore: { ...commands },
-    actionRefs,
     workspacePath: '/tmp/canvas-memoization',
     agentSettings: { ...DEFAULT_AGENT_SETTINGS },
-    convertNoteToTask: commands.convertNoteToTask,
-    onShowMessage: commands.onShowMessage,
+    commands,
+    onShowMessage,
   })
   parameters = composed.nodeTypesParameters
   nodeTypes = composed.nodeTypes
@@ -148,6 +189,7 @@ function Canvas() {
 
 afterEach(() => {
   cleanup()
+  terminalWindow.renders = 0
   resetWindowCommitCounts()
   Object.defineProperty(window, 'opencoveApi', { configurable: true, value: originalApi })
 })
@@ -168,6 +210,7 @@ it.each(['unchanged parent', 'viewport pan', 'viewport zoom'])(
       </CanvasStoreTestProvider>,
     )
     const initialParameters = parameters
+    const initialCommands = parameters.commands
     const initialTypes = nodeTypes
     const iframe = container.querySelector('iframe.website-node__iframe')
     expect(iframe).not.toBeNull()
@@ -182,6 +225,8 @@ it.each(['unchanged parent', 'viewport pan', 'viewport zoom'])(
     expect(readWindowCommitCounts()).toEqual({ media: 1 })
     expect(Object.keys(readWindowPresentationCommitCounts())).toHaveLength(nodes.length)
     const before = parentRenders
+    const terminalRendersBefore = terminalWindow.renders
+    expect(terminalRendersBefore).toBeGreaterThan(0)
     resetWindowCommitCounts()
     if (update === 'unchanged parent') {
       fireEvent.click(screen.getByRole('button', { name: 'Parent update' }))
@@ -197,7 +242,11 @@ it.each(['unchanged parent', 'viewport pan', 'viewport zoom'])(
     expect(readWindowCommitRecords()).toEqual([])
     expect(readWindowCommitCounts()).toEqual({})
     expect(readWindowPresentationCommitCounts()).toEqual({})
+    // The production terminal body is a consumer of the commands too: it renders for none of them.
+    expect(terminalWindow.renders).toBe(terminalRendersBefore)
     expect(parameters).toBe(initialParameters)
+    // The commands are composed again on every parent render and keep their identity.
+    expect(parameters.commands).toBe(initialCommands)
     expect(nodeTypes).toBe(initialTypes)
     expect(container.querySelector('iframe.website-node__iframe')).toBe(iframe)
   },
