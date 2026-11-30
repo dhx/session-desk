@@ -370,7 +370,14 @@ export function installBrowserOpenCoveApi(): void {
     },
     integration: {
       github: {
-        resolvePullRequests: async () => ({ pullRequestsByBranch: {} }),
+        // Session Desk: the Worker resolves pull requests for branches of an approved repository,
+        // as for the desktop app (agent notifications show the PR chip in the Web UI too).
+        resolvePullRequests: async payload =>
+          await invokeBrowserControlSurface({
+            kind: 'query',
+            id: 'integration.github.resolvePullRequests',
+            payload,
+          }),
       },
     },
     update: {
