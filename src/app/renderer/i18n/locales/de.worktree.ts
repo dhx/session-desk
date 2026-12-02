@@ -1,0 +1,97 @@
+export const deWorktree = {
+  worktree: {
+    createWorktree: 'Worktree anlegen',
+    branchMode: 'Branch-Modus',
+    newBranch: 'Neuer Branch',
+    existingBranch: 'Bestehender Branch',
+    startPoint: 'Ausgangspunkt',
+    branchName: 'Branch-Name',
+    branch: 'Branch',
+    detached: 'Losgelöst',
+    branchPlaceholder: 'z. B. space/infra-core',
+    branchHasWorktree: 'Worktree vorhanden',
+    createAndBind: 'Anlegen und verknüpfen',
+    creatingWorktree: 'Lege Worktree an…',
+    archivingSpace: 'Archiviere Space…',
+    deleteWorktree: 'Worktree löschen',
+    deleteWorktreeHelp: 'Das Worktree-Verzeichnis von der Platte entfernen.',
+    deleteBranch: 'Branch löschen',
+    deleteBranchHelp: 'Auch den aktuellen Git-Branch entfernen.',
+    descendantCleanupIntro:
+      'Enthaltene Worktrees bleiben auf der Platte, solange du sie hier nicht ausdrücklich entfernst.',
+    deleteContainedWorktree: 'Enthaltenen Worktree löschen',
+    deleteContainedWorktreeHelp:
+      'Das Worktree-Verzeichnis dieses enthaltenen Space von der Platte entfernen.',
+    deleteContainedBranch: 'Enthaltenen Branch löschen',
+    deleteContainedBranchHelp: 'Auch den Branch dieses enthaltenen Space entfernen.',
+    executeAndClose: 'Ausführen und schließen',
+    executeAndArchive: 'Ausführen und archivieren',
+    workspaceRoot: 'Workspace-Stammverzeichnis',
+    detachedHead: 'Losgelöster HEAD',
+    archiveSpace: 'Space archivieren',
+    archiveWorktreeSpace: 'Worktree-Space archivieren',
+    closeWorktreeWindow: 'Worktree-Fenster schließen',
+    clean: 'sauber',
+    apiUnavailable:
+      'Die Worktree-API ist nicht verfügbar. Starte OpenCove neu und versuche es erneut.',
+    createBlockedAlreadyWorktree: 'Dieser Space ist bereits ein Worktree.',
+    createBlockedAncestorWorktree:
+      'Dieser Space liegt in {{name}}, das bereits ein Worktree ist. Lege stattdessen einen Space daneben an.',
+    createBlockedDescendantWorktree:
+      'Dieser Space enthält {{name}}, das bereits ein Worktree ist. Archiviere oder verschiebe zuerst diesen Space.',
+    createBlockedSpaceMissing: 'Diesen Space gibt es nicht mehr.',
+    changedFiles_one: '{{count}} Änderung',
+    changedFiles_other: '{{count}} Änderungen',
+    archiveAgents_one: '{{count}} Agent',
+    archiveAgents_other: '{{count}} Agents',
+    archiveTerminals_one: '{{count}} Terminal',
+    archiveTerminals_other: '{{count}} Terminals',
+    archiveTasks_one: '{{count}} Aufgabe',
+    archiveTasks_other: '{{count}} Aufgaben',
+    archiveNotes_one: '{{count}} Notiz',
+    archiveNotes_other: '{{count}} Notizen',
+    aiSuggestionFailed: 'KI-Vorschlag fehlgeschlagen: {{message}}',
+    refreshFailed: 'Worktree-Infos konnten nicht geladen werden: {{message}}',
+    initialCommitRequired:
+      'Dieses Repository hat noch keine Commits. Lege einen ersten Commit an (z. B. git commit --allow-empty -m "Initial commit") und versuche es erneut.',
+    archiveBranchDeleteFailed: 'Space archiviert, aber der Branch konnte nicht gelöscht werden.',
+    archiveDirectoryCleanupFailed:
+      'Space archiviert, aber das Worktree-Verzeichnis konnte nicht entfernt werden. Beende alle Prozesse, die es noch nutzen, und lösche das Verzeichnis von Hand.',
+    archiveUncommittedChangesWarning:
+      'Dieser Worktree hat nicht committete Änderungen. Archivieren verwirft sie; committe oder stashe sie, um sie zu behalten.',
+    forceArchiveConfirm: 'Erzwungenes Archivieren bestätigen',
+    forceArchiveConfirmHelp: 'Mir ist klar, dass nicht committete Änderungen verworfen werden.',
+    branchValidation: {
+      empty: 'Der Branch-Name darf nicht leer sein.',
+      atSymbol: 'Der Branch-Name darf nicht „@“ sein.',
+      doubleDot: 'Der Branch-Name darf kein „..“ enthalten.',
+      atBrace: 'Der Branch-Name darf kein „@{“ enthalten.',
+      unsupportedCharacters: 'Der Branch-Name enthält nicht unterstützte Zeichen.',
+      slashBoundary: 'Der Branch-Name darf nicht mit „/“ beginnen oder enden.',
+      consecutiveSlash: 'Der Branch-Name darf kein doppeltes „/“ enthalten.',
+      trailingDot: 'Der Branch-Name darf nicht mit „.“ enden.',
+      emptySegment: 'Der Branch-Name darf keine leeren Pfadabschnitte enthalten.',
+      leadingDotSegment: 'Abschnitte des Branch-Namens dürfen nicht mit „.“ beginnen.',
+      trailingLock: 'Abschnitte des Branch-Namens dürfen nicht auf „.lock“ enden.',
+    },
+  },
+  worktreeGuard: {
+    activeWindowsBound:
+      'Space {{name}} hat noch aktive Fenster, die an sein aktuelles Verzeichnis gebunden sind.',
+    closeFirstOrMark:
+      'Schließe sie zuerst oder fahre fort und markiere diese Fenster als VERZ. ABWEICHEND.',
+    closeFirstOnly:
+      'Schließe diese Fenster zuerst. Diese Aktion ändert Worktree-Bindung und Metadaten des Space.',
+    markMismatchAndContinue: 'Als Abweichung markieren und fortfahren',
+    closeAllAndContinue: 'Alle schließen und fortfahren',
+    closeFirstRequired: 'Für diese Aktion müssen zuerst alle Fenster geschlossen werden.',
+    closeFailed:
+      'Einige Fenster ließen sich nicht schließen. Schließe sie von Hand und versuche es erneut.',
+  },
+  spaceDropGuard: {
+    title: 'Nach „{{name}}“ verschieben?',
+    description: 'Fenster behalten ihr aktuelles Verzeichnis und werden mit {{badge}} markiert.',
+    dontShowAgain: 'Nicht mehr warnen',
+    move: 'Verschieben',
+  },
+} as const

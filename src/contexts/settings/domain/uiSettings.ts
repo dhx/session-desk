@@ -1,6 +1,6 @@
 import type { ResolvedUiTheme } from '../../../shared/contracts/dto'
 
-export const UI_LANGUAGES = ['en', 'zh-CN'] as const
+export const UI_LANGUAGES = ['en', 'zh-CN', 'de'] as const
 export type UiLanguage = (typeof UI_LANGUAGES)[number]
 
 /** Built-in themes in picker order: Cove dark, light, and following the system. */

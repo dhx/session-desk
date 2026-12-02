@@ -1,0 +1,23 @@
+export const deTerminalLink = {
+  actions: 'Terminal-Link',
+  hint: 'Klick für Aktionen · {{modifier}}-Klick zum Öffnen',
+  click: 'Klick',
+  openFile: 'Datei öffnen',
+  previewImage: 'Bildvorschau',
+  playAudio: 'Audio abspielen',
+  playVideo: 'Video abspielen',
+  openBrowser: 'Im Browser öffnen',
+  openFinder: 'Im Finder öffnen',
+  openFolder: 'Ordner öffnen',
+  openExplorer: 'Im Datei-Explorer öffnen',
+  openWithDefaultApp: 'Mit Standard-App öffnen',
+  noDestination: 'Für diese Quelle gibt es im aktuellen Projekt keine Dateiansicht.',
+  copy: 'Kopieren',
+  resolving: 'Ziel wird geprüft…',
+  confirmDirectory:
+    'Dieser Pfad bezieht sich auf das Startverzeichnis des Terminals. Bestätige das Ziel vor dem Öffnen.',
+  notFound: 'Das Ziel wurde nicht gefunden.',
+  forbidden: 'Das Ziel liegt außerhalb des erlaubten Dateisystembereichs.',
+  unavailable: 'Dieses Ziel kann in der aktuellen Umgebung nicht geöffnet werden.',
+  openFailed: 'Das Ziel konnte nicht geöffnet werden. Bitte versuche es erneut.',
+} as const

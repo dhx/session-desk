@@ -1,0 +1,23 @@
+export const deSidebarView = {
+  filters: 'Seitenleiste filtern',
+  viewMode: {
+    label: 'Ansicht der Seitenleiste',
+    focus: 'Fokus',
+    normal: 'Normal',
+    all: 'Alle',
+  },
+  filterStatus: 'Agent-Status',
+  filterProvider: 'Agent',
+  filterVisibility: 'Sichtbarkeit',
+  all: 'Alle',
+  visible: 'Nicht ausgeblendet',
+  allVisibility: 'Ausgeblendete einschließen',
+  hidden: 'Nur ausgeblendete',
+  resetFilters: 'Filter zurücksetzen',
+  hide: 'In der Seitenleiste ausblenden',
+  restore: 'In der Seitenleiste anzeigen',
+  restored: '{{name}} ist in der Seitenleiste sichtbar.',
+  hiddenAttention_one: '{{count}} ausgeblendeter Agent braucht eine Eingabe',
+  hiddenAttention_other: '{{count}} ausgeblendete Agents brauchen eine Eingabe',
+  noMatches: 'Keine passenden Einträge.',
+}

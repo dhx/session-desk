@@ -1,0 +1,31 @@
+export const deCommandCenter = {
+  commandCenter: {
+    title: 'Befehlszentrale',
+    placeholder: 'Fenster, Spaces, Projekte und Befehle suchen…',
+    empty: 'Keine Ergebnisse.',
+    metaEsc: 'Esc',
+    activeSpace: 'Space: {{name}}',
+    sections: {
+      needsYou: 'Braucht dich',
+      windows: 'Fenster',
+      commands: 'Befehle',
+      spaces: 'Spaces',
+      projects: 'Projekte',
+    },
+    commands: {
+      searchWorkspace: 'Aktuelles Projekt durchsuchen',
+      openSettings: 'Einstellungen',
+      openSettingsHint: 'Einstellungen öffnen',
+      spaceArchives: 'Space-Archiv',
+      spaceArchivesHint: 'Archivierte Space-Schnappschüsse ansehen',
+      showPrimarySidebar: 'Seitenleiste einblenden',
+      hidePrimarySidebar: 'Seitenleiste ausblenden',
+      togglePrimarySidebarHint: 'Primäre Seitenleiste umschalten',
+      addProject: 'Projekt hinzufügen',
+      addProjectHint: 'Projekt und Mounts anlegen',
+      enterShowcase: 'Präsentationsmodus starten',
+      exitShowcase: 'Präsentationsmodus beenden',
+      showcaseHint: 'Oberfläche für Aufnahmen und Demos ausblenden',
+    },
+  },
+}

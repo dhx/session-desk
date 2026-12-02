@@ -33,7 +33,10 @@ async function resolveQuickPhraseSettings(
 }
 
 function resolveQuickPhrasesSubmenuLabel(language: string): string {
-  return language === 'zh-CN' ? '快捷短语' : 'Quick Phrases'
+  if (language === 'zh-CN') {
+    return '快捷短语'
+  }
+  return language === 'de' ? 'Schnellphrasen' : 'Quick Phrases'
 }
 
 export function registerQuickPhrasesContextMenu({
