@@ -29,6 +29,7 @@ import { SettingsGroup, SettingsGroupBody } from './SettingsGroup'
 const TERMINAL_FOCUS_SCOPE_LABEL_BY_LOCALE: Record<string, string> = {
   en: 'terminal',
   'zh-CN': '终端',
+  de: 'Terminal',
 }
 
 const shortcutButtonStyle: React.CSSProperties = {

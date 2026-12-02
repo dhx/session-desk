@@ -4,6 +4,7 @@ import { brandText } from '@shared/brand/brand'
 import { en } from './locales/en'
 import type { TranslationDictionary } from './locales/schema'
 import { zhCN } from './locales/zh-CN'
+import { de } from './locales/de'
 
 export type TranslateOptions = Record<string, string | number | boolean | null | undefined>
 export type TranslateFn = (key: string, options?: TranslateOptions) => string
@@ -11,6 +12,7 @@ export type TranslateFn = (key: string, options?: TranslateOptions) => string
 const TRANSLATIONS: Record<UiLanguage, TranslationDictionary> = {
   en,
   'zh-CN': zhCN,
+  de,
 }
 
 let activeLanguage: UiLanguage = DEFAULT_UI_LANGUAGE
