@@ -40,7 +40,7 @@ jobs:
       - name: Install pnpm
         uses: pnpm/action-setup@v6
         with:
-          version: 9.6.0
+          version: 12.26.0
 
       - name: Setup Node.js
         uses: actions/setup-node@v6
@@ -66,7 +66,7 @@ jobs:
           OPENCOVE_E2E_WINDOW_MODE: inactive
           OPENCOVE_E2E_RETRIES: '0'
           OPENCOVE_E2E_DISABLE_CRASH_FALLBACK: '1'
-        run: xvfb-run -a -s "-screen 0 1600x1200x24" pnpm test:e2e -- --shard=${{ matrix.shard }}/3 --max-failures=2
+        run: xvfb-run -a -s "-screen 0 1600x1200x24" pnpm test:e2e --shard=${{ matrix.shard }}/3 --max-failures=2
 
       - name: Upload Playwright artifacts
         if: failure()

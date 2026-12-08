@@ -29,7 +29,7 @@ jobs:
       - name: Install pnpm
         uses: pnpm/action-setup@v6
         with:
-          version: 9.6.0
+          version: 12.26.0
 
       - name: Setup Node.js
         uses: actions/setup-node@v6
@@ -54,7 +54,7 @@ jobs:
 
       - name: Unit tests (PR)
         if: github.event_name == 'pull_request'
-        run: pnpm test -- --run
+        run: pnpm test --run
 
       - name: Unit tests with coverage (main)
         if: github.event_name == 'push'
@@ -89,7 +89,7 @@ jobs:
       - name: Install pnpm
         uses: pnpm/action-setup@v6
         with:
-          version: 9.6.0
+          version: 12.26.0
 
       - name: Setup Node.js
         uses: actions/setup-node@v6
@@ -114,7 +114,7 @@ jobs:
           OPENCOVE_E2E_SKIP_BUILD: '1'
           OPENCOVE_E2E_RETRIES: '0'
         run: >-
-          pnpm test:e2e:web-canvas --
+          pnpm test:e2e:web-canvas
           tests/e2e-web-canvas/workerWebCanvas.terminal-auto-calibration.spec.ts
           tests/e2e-web-canvas/workerWebCanvas.terminal-live-reattach-geometry.spec.ts
           tests/e2e-web-canvas/workerWebCanvas.themes.spec.ts
@@ -128,7 +128,7 @@ jobs:
           OPENCOVE_E2E_SKIP_BUILD: '1'
           OPENCOVE_E2E_RETRIES: '0'
         run: >-
-          pnpm test:e2e:web-canvas --
+          pnpm test:e2e:web-canvas
           tests/e2e-web-canvas/workerWebCanvas.terminal-auto-calibration.spec.ts
           tests/e2e-web-canvas/workerWebCanvas.themes.spec.ts
           tests/e2e-web-canvas/workerWebCanvas.canvas-images.spec.ts
@@ -168,7 +168,7 @@ jobs:
       - name: Install pnpm
         uses: pnpm/action-setup@v6
         with:
-          version: 9.6.0
+          version: 12.26.0
 
       - name: Setup Node.js
         uses: actions/setup-node@v6

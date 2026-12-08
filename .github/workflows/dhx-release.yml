@@ -83,7 +83,7 @@ jobs:
 
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
         with:
-          version: 9.6.0
+          version: 12.26.0
 
       - name: Install
         run: pnpm install --frozen-lockfile
@@ -104,7 +104,7 @@ jobs:
           pnpm lint
           pnpm format:check
           pnpm check
-          pnpm test -- --run
+          pnpm test --run
 
       - name: Build the server bundle
         env:
