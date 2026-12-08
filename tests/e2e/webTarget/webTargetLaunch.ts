@@ -182,7 +182,7 @@ export async function launchWebApp(
       userDataDir,
       env,
     })
-    return { electronApp, window: page }
+    return { electronApp, window: page, readProcessOutput: () => worker.logTail() }
   } catch (error) {
     const tail = worker.logTail()
     await close()

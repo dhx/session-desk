@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { clearAndSeedWorkspace, launchApp } from './workspace-canvas.helpers'
 
 const linuxOnly = process.platform !== 'linux'
@@ -34,13 +34,14 @@ test.describe('Workspace Canvas - Terminal browser bridge', () => {
     })
 
     try {
-      const opened: string[] = []
+      // Pages, not URLs: a popup can exist before it has navigated.
+      const opened: Page[] = []
       if (isWebTarget) {
         // The popup is the viewer's new tab; keep it off the network.
         await window
           .context()
           .route('https://example.com/**', route => route.fulfill({ status: 200, body: 'ok' }))
-        window.context().on('page', page => opened.push(page.url()))
+        window.context().on('page', page => opened.push(page))
       } else {
         await electronApp.evaluate(({ shell }) => {
           const state = globalThis as LinkCaptureGlobal
@@ -52,7 +53,7 @@ test.describe('Workspace Canvas - Terminal browser bridge', () => {
       }
       const readOpened = async (): Promise<string[]> =>
         isWebTarget
-          ? opened
+          ? opened.map(page => page.url())
           : ((await electronApp.evaluate(
               () => (globalThis as LinkCaptureGlobal).__opencoveLinkOpenCalls,
             )) ?? [])
