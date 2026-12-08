@@ -115,7 +115,7 @@ async function fixture() {
     }),
   )
   f.io.readTextFile = profileReads
-  f.io.profileCandidates = () => ['/discoverable-profile']
+  f.io.defaultProfiles = () => ({ primary: '/discoverable-profile', others: [] })
   f.io.isProcessAlive = () => true
   const authKinds: string[] = []
   f.io.fetch = async (_url, init) => {
@@ -218,7 +218,7 @@ it('preserves standalone interact authority, connection and shims without canvas
         'call',
         'session.stopNode',
         '--input',
-        '{"nodeId":"target","sessionId":"agent-session","agentOnly":true}',
+        '{"nodeId":"target","sessionId":"agent-session"}',
       ]),
     ).toMatchObject({ code: 0, value: { stopped: true } })
     expect(await f.cli(['api', 'call', 'workspace.approveRoot', '--input', '{}'])).toMatchObject({

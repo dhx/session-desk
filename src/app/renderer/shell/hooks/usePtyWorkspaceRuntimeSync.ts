@@ -6,13 +6,20 @@ import type {
   WorkspaceState,
 } from '@contexts/workspace/presentation/renderer/types'
 import type { AgentHookInstallState, TerminalSessionStateSource } from '@shared/contracts/dto'
+import { formatProcessExitNotice } from '@shared/terminal/localTerminalText'
 import { truncateScrollback } from '@contexts/workspace/presentation/renderer/components/terminalNode/scrollback'
 import { useScrollbackStore } from '@contexts/workspace/presentation/renderer/store/useScrollbackStore'
-import { scheduleNodeScrollbackWrite } from '@contexts/workspace/presentation/renderer/utils/persistence/scrollbackSchedule'
-import { applyRuntimeObservation } from '@contexts/workspace/presentation/renderer'
+import { publishTerminalScrollback } from '@contexts/workspace/presentation/renderer/utils/persistence/terminalScrollbackPublication'
+import {
+  applyRuntimeObservation,
+  createWorkerCapabilitiesReader,
+} from '@contexts/workspace/presentation/renderer'
+import { logRuntimeDiagnostics } from '@app/renderer/debug/runtimeDiagnostics'
 import { getPtyEventHub } from '../utils/ptyEventHub'
 import { useAppStore } from '../store/useAppStore'
 import { isAgentTreatedNode } from '@contexts/workspace/presentation/renderer/utils/terminalAgentOverlay'
+import { createLegacyAgentExitWriter } from './legacyAgentExitWriter'
+import { createLegacyTerminalGeometryWriter } from './legacyTerminalGeometryWriter'
 import { createTerminalAgentWatcherOwner } from '../utils/terminalAgentWatcherOwner'
 import { createTerminalAgentOverlayReconciliationOwner } from '../utils/terminalAgentOverlayReconciliationOwner'
 import {
@@ -107,109 +114,6 @@ export function updateWorkspacesWithAgentRunState({
   return { ...result, durableDidChange }
 }
 
-export function updateWorkspacesWithTerminalGeometry({
-  workspaces,
-  sessionId,
-  cols,
-  rows,
-}: {
-  workspaces: readonly WorkspaceState[]
-  sessionId: string
-  cols: number
-  rows: number
-}): { nextWorkspaces: WorkspaceState[]; didChange: boolean } {
-  let didChange = false
-
-  const nextWorkspaces = workspaces.map(workspace => {
-    let workspaceDidChange = false
-
-    const nextNodes = workspace.nodes.map(node => {
-      const nodeKind = node.data.kind
-      if (
-        (nodeKind !== 'terminal' && nodeKind !== 'agent') ||
-        node.data.sessionId !== sessionId ||
-        (node.data.terminalGeometry?.cols === cols && node.data.terminalGeometry.rows === rows)
-      ) {
-        return node
-      }
-
-      workspaceDidChange = true
-      return {
-        ...node,
-        data: {
-          ...node.data,
-          terminalGeometry: { cols, rows },
-        },
-      }
-    })
-
-    if (!workspaceDidChange) {
-      return workspace
-    }
-
-    didChange = true
-    return { ...workspace, nodes: nextNodes }
-  })
-
-  return { nextWorkspaces, didChange }
-}
-
-export function updateWorkspacesWithAgentExit({
-  workspaces,
-  sessionId,
-  exitCode,
-  now,
-}: {
-  workspaces: readonly WorkspaceState[]
-  sessionId: string
-  exitCode: number
-  now: string
-}): { nextWorkspaces: WorkspaceState[]; didChange: boolean } {
-  let didChange = false
-
-  const nextWorkspaces = workspaces.map(workspace => {
-    let workspaceDidChange = false
-
-    const nextNodes = workspace.nodes.map(node => {
-      if (node.data.kind !== 'agent' || node.data.sessionId !== sessionId) {
-        return node
-      }
-
-      if (node.data.status === 'stopped') {
-        return node
-      }
-
-      // An exit can arrive again for the same session (a replay after a re-attach). It ended
-      // once: keep the node, its endedAt included, so nothing downstream sees a change.
-      const exitStatus = exitCode === 0 ? ('exited' as const) : ('failed' as const)
-      if (node.data.status === exitStatus && node.data.exitCode === exitCode) {
-        return node
-      }
-
-      workspaceDidChange = true
-
-      return {
-        ...node,
-        data: {
-          ...node.data,
-          status: exitStatus,
-          endedAt: now,
-          exitCode,
-        },
-      }
-    })
-
-    if (!workspaceDidChange) {
-      return workspace
-    }
-
-    didChange = true
-    return { ...workspace, nodes: nextNodes }
-  })
-
-  return { nextWorkspaces, didChange }
-}
-
 export function resolveInactiveTerminalNodeForSession({
   workspaces,
   activeWorkspaceId,
@@ -248,10 +152,12 @@ export function resolveInactiveTerminalNodeForSession({
 
 export function appendInactiveTerminalScrollback({
   nodeId,
+  sessionId,
   baseScrollback,
   chunk,
 }: {
   nodeId: string
+  sessionId: string
   baseScrollback: string | null
   chunk: string
 }): void {
@@ -264,7 +170,7 @@ export function appendInactiveTerminalScrollback({
   const nextScrollback = truncateScrollback(`${currentScrollback}${chunk}`)
 
   useScrollbackStore.getState().setNodeScrollback(nodeId, nextScrollback)
-  scheduleNodeScrollbackWrite(nodeId, nextScrollback)
+  publishTerminalScrollback({ nodeId, sessionId, scrollback: nextScrollback })
 }
 
 export function usePtyWorkspaceRuntimeSync(): void {
@@ -321,6 +227,7 @@ export function usePtyWorkspaceRuntimeSync(): void {
 
       appendInactiveTerminalScrollback({
         nodeId: target.nodeId,
+        sessionId,
         baseScrollback: target.scrollback,
         chunk,
       })
@@ -371,34 +278,43 @@ export function usePtyWorkspaceRuntimeSync(): void {
     reconcileActivitySnapshots()
     const unsubscribeActivityReconciliation = useAppStore.subscribe(reconcileActivitySnapshots)
 
+    // @compat terminal-geometry-renderer-writer
+    const geometryWriter = createLegacyTerminalGeometryWriter({
+      readCapabilities: createWorkerCapabilitiesReader(),
+    })
+    // The Worker records committed geometry; only a Worker that cannot gets the renderer's write.
+    const reportGeometryWriteFailure = (error: unknown): void => {
+      try {
+        void Promise.resolve(
+          logRuntimeDiagnostics({
+            source: 'renderer-persistence',
+            level: 'error',
+            event: 'terminal-geometry-write-failed',
+            message: 'Writing a terminal geometry from the renderer failed.',
+            details: { error: error instanceof Error ? error.message : String(error) },
+          }),
+        ).catch(() => undefined)
+      } catch {
+        // Reporting must never raise into the PTY event hub.
+      }
+    }
     const unsubscribeGeometry = ptyEventHub.onGeometry(event => {
-      applyRuntimeObservation(workspaces => {
-        const result = updateWorkspacesWithTerminalGeometry({
-          workspaces,
-          sessionId: event.sessionId,
-          cols: event.cols,
-          rows: event.rows,
-        })
-        return { ...result, durableDidChange: result.didChange }
-      })
+      try {
+        void Promise.resolve(geometryWriter.onGeometry(event)).catch(reportGeometryWriteFailure)
+      } catch (error) {
+        reportGeometryWriteFailure(error)
+      }
     })
 
+    // @compat agent-exit-renderer-writer
+    const exitWriter = createLegacyAgentExitWriter({
+      readCapabilities: createWorkerCapabilitiesReader(),
+    })
     const unsubscribeExit = ptyEventHub.onExit(event => {
-      appendInactiveTerminalChunk(
-        event.sessionId,
-        `\r\n[process exited with code ${event.exitCode}]\r\n`,
-      )
+      appendInactiveTerminalChunk(event.sessionId, formatProcessExitNotice(event.exitCode))
 
-      const now = new Date().toISOString()
-      applyRuntimeObservation(workspaces => {
-        const result = updateWorkspacesWithAgentExit({
-          workspaces,
-          sessionId: event.sessionId,
-          exitCode: event.exitCode,
-          now,
-        })
-        return { ...result, durableDidChange: result.didChange }
-      })
+      // The Worker records the exit; only a Worker that cannot gets the renderer's write.
+      void exitWriter.onExit(event)
     })
 
     return () => {

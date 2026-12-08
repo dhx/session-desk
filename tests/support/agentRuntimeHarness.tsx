@@ -3,7 +3,7 @@ import type { Node } from '@xyflow/react'
 import { vi } from 'vitest'
 import { useAppStore } from '../../src/app/renderer/shell/store/useAppStore'
 import { useWorkspaceCanvasNodePublishers } from '../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useCanvasNodePublishers'
-import { useWorkspaceCanvasState } from '../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useCanvasState'
+import { useCanvasStateForTest } from './canvasStateForTest'
 import {
   useCanvasNodeWriter,
   type CanvasNodeWriter,
@@ -13,6 +13,16 @@ import {
   readWorkspaceDocument,
   registerWorkspaceDocumentPersistFlush,
 } from '../../src/contexts/workspace/presentation/renderer/store/workspaceDocumentCommands'
+import type { CanvasInteractionCommands } from '../../src/contexts/workspace/presentation/renderer/store/canvasStore.interaction'
+import type {
+  CanvasUiCommands,
+  CanvasUiState,
+} from '../../src/contexts/workspace/presentation/renderer/store/canvasStore.ui'
+import {
+  useCanvasInteractionCommands,
+  useCanvasUiCommands,
+  useReadCanvasUi,
+} from '../../src/contexts/workspace/presentation/renderer/store/canvasStoreContext'
 import type { WorkspaceDocument } from '../../src/contexts/workspace/presentation/renderer/store/workspaceDocument'
 import type {
   TerminalNodeData,
@@ -132,12 +142,17 @@ export function taskNode(id: string, linkedAgentNodeId: string): Node<TerminalNo
 
 export interface RuntimeCanvasContext {
   workspaceId: string
-  canvasState: ReturnType<typeof useWorkspaceCanvasState>
+  canvasState: ReturnType<typeof useCanvasStateForTest>
   nodeStore: ReturnType<typeof useWorkspaceCanvasNodesStore>
   /** The canvas's node publishers: a case that needs a live drag publishes the frame itself. */
   publishers: ReturnType<typeof useWorkspaceCanvasNodePublishers>
   /** The canvas's node writer, from context: the node store returns none. */
   writer: CanvasNodeWriter
+  /** The interaction commands of the shown workspace's canvas store. */
+  interaction: CanvasInteractionCommands
+  /** The `ui` commands and reader of the shown workspace's canvas store. */
+  ui: CanvasUiCommands
+  readUi: () => CanvasUiState
 }
 
 export interface FlushRecord {
@@ -154,6 +169,8 @@ export interface TwoWorkspaces<Result> {
   flushes: FlushRecord[]
   /** Shows workspace B: the provider and the app store's active workspace move together. */
   showB: () => void
+  /** Shows workspace A again. */
+  showA: () => void
 }
 
 /**
@@ -190,7 +207,7 @@ export function renderInTwoWorkspaces<Result>(
         state =>
           state.workspaces.find(workspace => workspace.id === workspaceId)?.spaces ?? EMPTY_SPACES,
       )
-      const canvasState = useWorkspaceCanvasState({
+      const canvasState = useCanvasStateForTest({
         nodes,
         spaces,
       })
@@ -204,12 +221,18 @@ export function renderInTwoWorkspaces<Result>(
         readAgentSettings: readDefaultAgentSettings,
       })
       const writer = useCanvasNodeWriter()
+      const interaction = useCanvasInteractionCommands()
+      const ui = useCanvasUiCommands()
+      const readUi = useReadCanvasUi()
       return useHook({
         workspaceId,
         canvasState,
         nodeStore,
         publishers,
         writer,
+        interaction,
+        ui,
+        readUi,
       })
     },
     { workspaceId: () => shown },
@@ -222,6 +245,13 @@ export function renderInTwoWorkspaces<Result>(
       act(() => {
         shown = WORKSPACE_B
         useAppStore.setState({ activeWorkspaceId: WORKSPACE_B })
+        view.rerender()
+      })
+    },
+    showA: () => {
+      act(() => {
+        shown = WORKSPACE_A
+        useAppStore.setState({ activeWorkspaceId: WORKSPACE_A })
         view.rerender()
       })
     },

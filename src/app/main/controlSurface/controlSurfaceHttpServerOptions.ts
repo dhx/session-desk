@@ -24,11 +24,15 @@ export interface RegisterControlSurfaceHttpServerOptions {
   strictPersistence?: boolean
   enableAgentTurnArchive?: boolean
   requestManagedShutdown?: () => void
+  /** Offered by a Worker process only; serves `worker.shutdown` to the owner bearer. */
+  requestWorkerShutdown?: () => void
   connectionFileName?: string
-  connectionStartedBy?: 'cli' | 'desktop'
+  connectionStartedBy?: 'cli' | 'desktop' | 'managed'
   approvedWorkspaces: ApprovedWorkspaceStore
   ptyRuntime: ControlSurfacePtyRuntime & { dispose?: () => void | Promise<void> }
   ownsPtyRuntime?: boolean
+  /** Test seam: the recorder's quiet period and cap (milliseconds). */
+  terminalGeometryTiming?: { trailingMs?: number; maxWaitMs?: number }
   deleteEntry?: (uri: string) => Promise<void>
   enableWebShell?: boolean
   /**

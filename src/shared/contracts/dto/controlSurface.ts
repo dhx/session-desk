@@ -41,6 +41,10 @@ export interface ControlSurfaceCapabilitiesResult {
   protocolVersion: number
   appVersion: string | null
   features: {
+    agentExitObservationV1?: boolean
+    terminalGeometryObservationV1?: boolean
+    terminalScrollbackCheckpointV1?: boolean
+    agentHistoryAfterCloseV1?: boolean
     managedClaudeResumeBindingV1?: boolean
     managedClaudeResumeBindingDeliveryV1?: boolean
     managedClaudeResumeBindingWritesEnabled?: boolean
@@ -393,7 +397,18 @@ export interface PreparedRuntimeAgentResult {
   agentFullAccess?: boolean
 }
 
-export type AgentRecoveryIssue = 'codex_writer_locked' | 'remote_worker_unavailable'
+/**
+ * Why a runtime node (agent or terminal) could not be started on preparation, as a state the window
+ * can present and act on. `approved_path_required`: the folder it starts in is not an approved
+ * workspace root yet (#427); it starts after the folder is approved. `space_outside_worker_mount`: the
+ * Space is bound to a Worker whose mount does not hold the Space's folder; the Worker may be fine, so
+ * there is nothing to retry or reconnect, and no Worker binding is written for the node.
+ */
+export type AgentRecoveryIssue =
+  | 'codex_writer_locked'
+  | 'remote_worker_unavailable'
+  | 'space_outside_worker_mount'
+  | 'approved_path_required'
 
 export interface PreparedRuntimeNodeResult {
   managedClaudeBinding?: ManagedClaudeBindingObservation

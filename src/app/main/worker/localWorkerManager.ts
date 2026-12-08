@@ -18,7 +18,7 @@ import {
   isWorkerPidPossiblyAlive,
   readWorkerLockMetadata,
 } from '../../../platform/process/workerSingleInstanceLockFile'
-import { acquireWorkerOwnerLock } from '../../../platform/process/workerOwnerLock'
+import { withProfileOwnerLock } from './profileOwnerGate'
 import { createAppError } from '../../../shared/errors/appError'
 import {
   isReusableLocalWorkerConnection,
@@ -58,7 +58,7 @@ function toDto(info: {
   token: string
   createdAt: string
   appVersion: string | null
-  startedBy?: 'cli' | 'desktop'
+  startedBy?: 'cli' | 'desktop' | 'managed'
 }): WorkerConnectionInfoDto {
   return {
     version: info.version,
@@ -157,12 +157,9 @@ export async function repairStaleLocalWorkerFiles(
   userDataPath: string,
   stalePid?: number | null,
 ): Promise<LocalWorkerRepairOutcome> {
-  // Serialize cleanup against publication by a new owner, including repair(null).
-  const owner = acquireWorkerOwnerLock(userDataPath)
-  if (owner.status === 'busy') {
-    return { status: 'external_owner' }
-  }
-  try {
+  // Serialize cleanup against publication by a new owner, including repair(null), and against
+  // main's own offline write, through the profile's in-process gate.
+  const result = await withProfileOwnerLock(userDataPath, async () => {
     const metadata = await readWorkerLockMetadata(userDataPath)
     const connection = await resolveControlSurfaceConnectionInfoFromUserData({
       userDataPath,
@@ -171,7 +168,7 @@ export async function repairStaleLocalWorkerFiles(
     })
     // @compat legacy-worker-process-identity
     if (await legacyWorkerBlocksAcquisition(metadata, userDataPath)) {
-      return { status: 'external_owner' }
+      return { status: 'external_owner' } as const
     }
     const pids = [...new Set([stalePid, connection?.pid])].filter(
       (pid): pid is number => typeof pid === 'number',
@@ -184,16 +181,15 @@ export async function repairStaleLocalWorkerFiles(
       ),
     )
     if (identities.some(identity => identity === 'worker' || identity === 'unknown')) {
-      return { status: 'external_owner' }
+      return { status: 'external_owner' } as const
     }
     // A reused live PID is not an owner, but is also not permission to delete discovery.
     if (connection && !isWorkerPidPossiblyAlive(connection.pid)) {
       await removeConnectionFile(userDataPath, WORKER_CONTROL_SURFACE_CONNECTION_FILE)
     }
-    return { status: 'safe' }
-  } finally {
-    owner.release()
-  }
+    return { status: 'safe' } as const
+  })
+  return result.status === 'busy' ? { status: 'external_owner' } : result.value
 }
 
 async function requireSafeWorkerRepair(
@@ -237,9 +233,21 @@ export async function getLocalWorkerStatus(): Promise<WorkerStatusResult> {
     return { status: 'stopped', connection: null }
   }
 
-  return (await isReusableLocalWorkerConnection(connection))
-    ? { status: 'running', connection }
-    : { status: 'stopped', connection: null }
+  if (!(await isReusableLocalWorkerConnection(connection))) {
+    return { status: 'stopped', connection: null }
+  }
+
+  // Only a CLI-started Worker can legitimately outlive an upgrade; Desktop restarts its own.
+  const desktopAppVersion = readRuntimeAppVersion()
+  return desktopAppVersion !== null &&
+    connection.startedBy === 'cli' &&
+    connection.appVersion !== desktopAppVersion
+    ? {
+        status: 'running',
+        connection,
+        versionSkew: { workerAppVersion: connection.appVersion, desktopAppVersion },
+      }
+    : { status: 'running', connection }
 }
 
 export function hasOwnedLocalWorkerProcess(): boolean {

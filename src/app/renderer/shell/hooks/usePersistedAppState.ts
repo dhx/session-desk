@@ -2,13 +2,11 @@ import { registerWorkspaceDocumentPersistFlush } from '@contexts/workspace/prese
 import { currentManagedClaudeCompatibilityNotice } from '@contexts/workspace/presentation/renderer/utils/managedClaudeCompatibilityNotice'
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import { useTranslation } from '@app/renderer/i18n'
-import type { AgentSettings } from '@contexts/settings/domain/agentSettings'
-import type {
-  PersistedAppState,
-  WorkspaceState,
-} from '@contexts/workspace/presentation/renderer/types'
+import type { PersistedAppState } from '@contexts/workspace/presentation/renderer/types'
 import {
   flushScheduledPersistedStateWrite,
+  isConflictRetryAtCap,
+  subscribeRetrySettled,
   type PersistWriteResult,
   schedulePersistedStateWrite,
 } from '@contexts/workspace/presentation/renderer/utils/persistence'
@@ -29,15 +27,9 @@ function flushTerminalScrollback(): void {
 }
 
 export function usePersistedAppState({
-  workspaces,
-  activeWorkspaceId,
-  agentSettings,
   isHydrated,
   producePersistedState,
 }: {
-  workspaces: WorkspaceState[]
-  activeWorkspaceId: string | null
-  agentSettings: AgentSettings
   isHydrated: boolean
   producePersistedState: () => PersistedAppState
 }): {
@@ -57,6 +49,8 @@ export function usePersistedAppState({
     (result: PersistWriteResult) => {
       const noticeKey = result.ok ? null : persistenceFailureNoticeKey(result)
       diagnosticsRef.current?.(result, noticeKey, Date.now())
+      // A lost race is retried quietly; the user hears about it only once the backoff hit its cap.
+      const quietConflict = !result.ok && result.reason === 'conflict' && !isConflictRetryAtCap()
       setPersistNotice(previous => {
         if (previous?.kind === 'connection') {
           return previous
@@ -82,6 +76,10 @@ export function usePersistedAppState({
             : next
         }
 
+        if (quietConflict) {
+          return previous
+        }
+
         const identityConflict = result.error.code === 'persistence.owned_node_identity_conflict'
         const message = t(noticeKey!, { message: toErrorMessage(result.error) })
 
@@ -100,6 +98,18 @@ export function usePersistedAppState({
     [setPersistNotice, t],
   )
 
+  // A remote commit that already contains the unsaved change settles it without any write; the
+  // failure notice it left behind is then stale.
+  useEffect(
+    () =>
+      subscribeRetrySettled(() => {
+        setPersistNotice(previous =>
+          previous?.kind === 'write' && previous.tone === 'error' ? null : previous,
+        )
+      }),
+    [setPersistNotice],
+  )
+
   const requestPersistFlush = useCallback(() => {
     persistFlushRequestedRef.current = true
 
@@ -111,6 +121,14 @@ export function usePersistedAppState({
     if (isHydrated) {
       schedulePersistedStateWrite(producePersistedState, {
         onResult: handlePersistWriteResult,
+      })
+      // Every requested flush runs here, once the caller's synchronous work is done, whether or
+      // not that work wrote the store: the flush then sees all of the turn's writes.
+      queueMicrotask(() => {
+        if (persistFlushRequestedRef.current) {
+          persistFlushRequestedRef.current = false
+          flushScheduledPersistedStateWrite()
+        }
       })
     }
   }, [handlePersistWriteResult, isHydrated, producePersistedState])
@@ -167,14 +185,29 @@ export function usePersistedAppState({
       persistFlushRequestedRef.current = false
       flushScheduledPersistedStateWrite()
     }
-  }, [
-    activeWorkspaceId,
-    agentSettings,
-    handlePersistWriteResult,
-    isHydrated,
-    producePersistedState,
-    workspaces,
-  ])
+  }, [handlePersistWriteResult, isHydrated, producePersistedState])
+
+  // What is persisted is read from the store when a write runs, so a change to any of its parts
+  // schedules one. The hook subscribes outside React: the shell does not render for a document
+  // write only because that write has to be saved. A layout effect subscribes before any passive
+  // effect of the commit where hydration flips, so a write a child's effect makes in that commit is
+  // seen. The listener only schedules: a requested flush runs in the microtask
+  // `requestPersistFlush` queued, after its caller's synchronous work.
+  useLayoutEffect(() => {
+    if (!isHydrated) {
+      return undefined
+    }
+    return useAppStore.subscribe((state, previous) => {
+      if (
+        state.workspaces === previous.workspaces &&
+        state.activeWorkspaceId === previous.activeWorkspaceId &&
+        state.agentSettings === previous.agentSettings
+      ) {
+        return
+      }
+      schedulePersistedStateWrite(producePersistedState, { onResult: handlePersistWriteResult })
+    })
+  }, [handlePersistWriteResult, isHydrated, producePersistedState])
 
   const flushPersistNow = useCallback(() => {
     schedulePersistedStateWrite(producePersistedState, {

@@ -23,6 +23,8 @@ export const zhCNMessages = {
   invalidSpawnArguments: '启动设置中包含空字符。请删除空字符后重试。',
   wslArgumentsUnsupported:
     'WSL 无法使用这些启动设置。请选择名称不含空格或引号的发行版，并使用不含引号的路径。',
+  spaceOutsideWorkerMount:
+    '此 Space 的文件夹不在 Worker 的挂载目录内，无法在其中启动终端或 Agent。请在 Worker 上为它添加挂载，或把 Space 移到已挂载的文件夹内。',
   invalidSpawnEnvironment: '启动环境中包含空字符。请删除环境变量名称和值中的空字符后重试。',
   initialPromptUnsupported:
     '这段提示可能会被识别为智能体命令，无法用于启动对话。请换一种方式描述任务，或打开空白会话后手动输入命令。已保留你的文本。',
@@ -119,6 +121,15 @@ export const zhCNMessages = {
   spaceDirectoryOutsideMounts: '该目录不在任何项目 mount 范围内。',
   projectNoLocalLocationToOpen: '该项目当前没有可在本地文件管理器中打开的位置。',
   projectOpenInFileManagerFailed: '在文件管理器中打开项目失败：{{message}}',
+  openTargetFailed: '无法启动 {{name}}：{{reason}}',
+  openTargetFailure: {
+    program_not_found: '找不到程序',
+    permission_denied: '没有权限',
+    unsupported_program: '请改用程序的 .exe 文件',
+    relative_program: '请使用完整路径或命令名',
+    no_match: '没有匹配的文件',
+    start_failed: '启动失败',
+  },
   mountListFailed: '加载 mounts 失败：{{message}}',
   canvasImageUnsupportedType: '不支持的图片格式，请使用 PNG、JPEG、WebP、GIF 或 AVIF。',
   canvasImageTooLarge: '图片太大（最大 {{maxMb}} MB）。',

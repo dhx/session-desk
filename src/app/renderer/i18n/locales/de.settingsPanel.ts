@@ -143,6 +143,41 @@ export const deSettingsPanel = {
     },
   },
   notifications: deSettingsPanelNotifications,
+  openIn: {
+    title: 'Eigene Ziele',
+    help: 'Programme, die im Space-Menü unter „Öffnen in“ nach den erkannten Apps stehen. Sie bleiben nur auf diesem Computer gespeichert.',
+    unavailable: 'Eigene Ziele lassen sich in der Desktop-App hinzufügen.',
+    recovered:
+      'Die gespeicherte Liste konnte nicht gelesen werden und wurde beiseitegelegt. Die Liste beginnt leer.',
+    add: 'Ziel hinzufügen',
+    createTitle: 'Ziel hinzufügen',
+    editTitle: 'Ziel bearbeiten',
+    editorHelp: 'Starte aus dem Menü „Öffnen in“ ein Programm für den Space-Ordner.',
+    nameLabel: 'Name',
+    namePlaceholder: 'z. B. Rider',
+    programLabel: 'Programm',
+    programPlaceholder: 'Ein Pfad, ein Befehl oder eine .app',
+    programHelp:
+      'Ein vollständiger Pfad, ein Befehl im PATH oder eine macOS-.app. Unter Windows die .exe des Programms. Aus der App gestartete Programme sehen eventuell nicht jeden PATH-Eintrag deines Terminals.',
+    argsLabel: 'Argumente',
+    argsPlaceholder: '{path}',
+    argsHelp:
+      'Eines pro Zeile. {path} ist der Space-Ordner, {projectRoot} das Projekt, {match:*.sln} die erste passende Datei im Ordner (bei mehreren die erste nach Namen); ein Ziel mit {match:…} erscheint nur in Ordnern, die eine solche Datei haben. Leer bedeutet {path}.',
+    enabled: 'Aktiviert',
+    enabledHelp: 'Legt fest, ob dieses Ziel unter „Öffnen in“ erscheint.',
+    errors: {
+      nameRequired: 'Gib einen Namen ein.',
+      programRequired: 'Gib ein Programm ein.',
+      argsInvalid:
+        'Zeile {{line}} enthält einen unbekannten oder nicht geschlossenen {…}-Platzhalter.',
+      tooLong: 'Zu lang.',
+      tooMany: 'Zu viele.',
+      invalidCharacters: 'Enthält nicht erlaubte Zeichen.',
+      relativeProgram: 'Verwende einen vollständigen Pfad oder einen Befehlsnamen.',
+      readFailed: 'Die Liste konnte nicht gelesen werden.',
+      saveFailed: 'Die Liste konnte nicht gespeichert werden.',
+    },
+  },
   canvas: {
     title: 'Canvas',
     inputModeLabel: 'Eingabemodus',
@@ -464,6 +499,10 @@ export const deSettingsPanel = {
         running: 'Läuft',
         stopped: 'Gestoppt',
       },
+      versionSkewLabel: 'Version',
+      versionSkew:
+        'Von der CLI gestartet · Worker {{workerVersion}} · diese App {{desktopVersion}}. Starte den Worker in dem Terminal neu, in dem er läuft, um {{desktopVersion}} zu verwenden.',
+      versionUnknown: 'unbekannt',
       actionsLabel: 'Worker-Steuerung',
       start: 'Starten',
       stop: 'Stoppen',

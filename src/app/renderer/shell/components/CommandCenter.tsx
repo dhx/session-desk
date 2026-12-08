@@ -19,6 +19,7 @@ export function CommandCenter({
   isOpen,
   activeWorkspace,
   workspaces,
+  projectIds,
   isPrimarySidebarCollapsed,
   onClose,
   onOpenSettings,
@@ -33,6 +34,7 @@ export function CommandCenter({
   isOpen: boolean
   activeWorkspace: WorkspaceState | null
   workspaces: WorkspaceState[]
+  projectIds?: readonly string[]
   isPrimarySidebarCollapsed: boolean
   onClose: () => void
   onOpenSettings: () => void
@@ -41,7 +43,7 @@ export function CommandCenter({
   onTogglePrimarySidebar: () => void
   onAddWorkspace: () => void
   onSelectWorkspace: (workspaceId: string) => void
-  onSelectSpace: (spaceId: string | null) => void
+  onSelectSpace: (spaceId: string) => void
   onSelectNode: (workspaceId: string, nodeId: string) => void
 }): React.JSX.Element | null {
   const { t } = useTranslation()
@@ -84,6 +86,7 @@ export function CommandCenter({
     isOpen,
     activeWorkspace,
     workspaces,
+    projectIds,
     isPrimarySidebarCollapsed,
     actions,
   })

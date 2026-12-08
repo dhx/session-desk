@@ -12,10 +12,12 @@ import type {
   TerminalForegroundEvent,
   TerminalSessionMetadataEvent,
   TerminalSessionStateEvent,
+  TerminalWindowsPty,
 } from '../../../../shared/contracts/dto'
 import { createRemoteGeometryAckCoordinator } from '../remote/remoteGeometryAckCoordinator'
 import { TerminalAgentReexecResultCoordinator } from '../../../../shared/runtime/terminalAgentReexecResultCoordinator'
 import type { TerminalAgentReexecRuntimeInput } from '../handlers/sessionPtyRuntime'
+import type { TerminalWriteEncoding } from '../../../../shared/contracts/dto'
 import {
   createRemotePtyEndpointAttachedSessionState,
   createRemotePtyEndpointProxyMessageHandler,
@@ -82,6 +84,7 @@ export class RemotePtyEndpointProxy {
   private agentReexecSupported: boolean | null = null
   private geometryCommitAckSupported: boolean | null = null
   private serverInstanceId: string | null = null
+  private hostWindowsPty: TerminalWindowsPty | null | undefined = undefined
 
   public constructor(options: RemotePtyEndpointProxyOptions) {
     this.endpointId = options.endpointId
@@ -111,7 +114,13 @@ export class RemotePtyEndpointProxy {
     })
     this.messageHandler = createRemotePtyEndpointProxyMessageHandler({
       attachedSessions: this.attachedSessions,
-      onHelloAck: ({ agentReexecSupported, geometryCommitAckSupported, serverInstanceId }) => {
+      onHelloAck: ({
+        agentReexecSupported,
+        geometryCommitAckSupported,
+        serverInstanceId,
+        serverWindowsPty,
+      }) => {
+        this.hostWindowsPty = serverWindowsPty
         this.agentReexecSupported = agentReexecSupported
         this.geometryCommitAckSupported = geometryCommitAckSupported
         this.serverInstanceId = serverInstanceId
@@ -407,6 +416,11 @@ export class RemotePtyEndpointProxy {
     })
   }
 
+  /** The ConPTY this endpoint's host runs, from its handshake; `undefined` until it says. */
+  public getHostWindowsPty(): TerminalWindowsPty | null | undefined {
+    return this.hostWindowsPty
+  }
+
   public async resolveServerInstanceId(): Promise<string | null> {
     await this.ensureSocket()
     return this.serverInstanceId
@@ -433,14 +447,19 @@ export class RemotePtyEndpointProxy {
     this.agentMirror.forget(remoteSessionId)
   }
 
-  public write(remoteSessionId: string, data: string): void {
+  public write(remoteSessionId: string, data: string, encoding?: TerminalWriteEncoding): void {
     void this.ensureSocket()
       .then(() => {
         const ws = this.socket
         if (!ws) {
           return
         }
-        trySendRemotePtyWs(ws, { type: 'write', sessionId: remoteSessionId, data })
+        trySendRemotePtyWs(ws, {
+          type: 'write',
+          sessionId: remoteSessionId,
+          data,
+          ...(encoding === 'binary' ? { encoding } : {}),
+        })
       })
       .catch(() => undefined)
   }

@@ -1,11 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { repairWorkspaceSpaces } from '@contexts/workspace/presentation/renderer'
+import { useAppStore, type AppStoreState } from '../store/useAppStore'
+import {
+  isSameComparablePath,
+  repairWorkspaceSpaces,
+  resolveSpaceMountContext,
+} from '@contexts/workspace/presentation/renderer'
 import type {
   WorkspaceSpaceState,
   WorkspaceState,
 } from '@contexts/workspace/presentation/renderer/types'
 import type { CreateMountResult, ListMountsResult } from '@shared/contracts/dto'
-import { isAbsolutePath, normalizeSlashes } from '../utils/pathHelpers'
+import { isAbsolutePath } from '../utils/pathHelpers'
 import { isAllocateProjectPlaceholderPath } from '../utils/projectPlaceholderPath'
 import { notifyTopologyChanged } from '../utils/topologyEvents'
 
@@ -74,70 +79,118 @@ async function waitForControlSurfaceReady(options?: { timeoutMs?: number }): Pro
   return await poll()
 }
 
-function normalizeComparablePath(value: string, options?: { lowercase?: boolean }): string {
-  const normalized = normalizeSlashes(value.trim()).replace(/\/+$/, '')
-  return options?.lowercase ? normalized.toLowerCase() : normalized
-}
-
-function isPathWithinRoot(
-  rootPath: string,
-  candidatePath: string,
-  options?: { lowercase?: boolean },
-) {
-  const root = normalizeComparablePath(rootPath, options)
-  const candidate = normalizeComparablePath(candidatePath, options)
-  if (root.length === 0 || candidate.length === 0) {
-    return false
-  }
-
-  if (root === candidate) {
-    return true
-  }
-
-  if (!candidate.startsWith(root)) {
-    return false
-  }
-
-  const boundary = candidate[root.length]
-  return boundary === '/'
-}
-
-function resolveMountIdForSpace(options: {
-  directoryPath: string
+/**
+ * The binding of a Space under the one mount invariant (the domain resolver): the mount whose root
+ * contains the directory, no mount when none does, and a remote binding is kept. A Space with no
+ * directory, or whose directory is the placeholder root of a project not yet allocated, is bound to
+ * the first mount and takes its root as the directory.
+ */
+function repairSpaceBinding(options: {
+  space: WorkspaceSpaceState
+  rootPath: string
   mounts: ListMountsResult['mounts']
-  lowercase?: boolean
-}): string {
-  if (options.mounts.length === 0) {
-    return ''
+  placeholderPath: boolean
+}): WorkspaceSpaceState {
+  const { space, rootPath, mounts, placeholderPath } = options
+  const currentMountId = space.targetMountId?.trim() ?? ''
+  const hasDirectory = space.directoryPath.trim().length > 0
+  const takesMountRoot =
+    !hasDirectory || (placeholderPath && isSameComparablePath(space.directoryPath, rootPath))
+  if (
+    !hasDirectory &&
+    currentMountId.length > 0 &&
+    mounts.some(mount => mount.mountId === currentMountId) &&
+    !placeholderPath
+  ) {
+    return space
   }
 
-  const directoryPath = options.directoryPath.trim()
-  if (directoryPath.length === 0) {
-    return options.mounts[0].mountId
+  const resolved = resolveSpaceMountContext({
+    space: { ...space, directoryPath: takesMountRoot ? '' : space.directoryPath },
+    workspacePath: rootPath,
+    mounts,
+    fallbackToFirstMount: takesMountRoot,
+  })
+  const targetMountId = resolved.mount?.mountId ?? null
+  // A directory that differs from the root only in letter case is written back in the root's own
+  // spelling (#894): the one place the rebase is persisted besides a launch's repair.
+  const directoryPath = takesMountRoot
+    ? (resolved.mount?.rootPath ?? space.directoryPath)
+    : resolved.mount &&
+        resolved.withinMount &&
+        isSameComparablePath(resolved.workingDirectory, space.directoryPath)
+      ? resolved.workingDirectory
+      : space.directoryPath
+  if (targetMountId === (space.targetMountId ?? null) && directoryPath === space.directoryPath) {
+    return space
   }
 
-  let best: { mountId: string; rootPathLength: number } | null = null
-  for (const mount of options.mounts) {
-    if (!isPathWithinRoot(mount.rootPath, directoryPath, { lowercase: options.lowercase })) {
+  return { ...space, targetMountId, directoryPath }
+}
+
+/**
+ * A repair is computed from the documents as they were when it started, and it runs for a while.
+ * The repair only fills a Space's mount and directory, so it is applied to the Spaces as they are
+ * now: a Space that was edited meanwhile, or a project that is gone, keeps what it has.
+ */
+function rebaseRepairedSpaces(
+  started: readonly WorkspaceState[],
+  repaired: ReadonlyMap<string, WorkspaceSpaceState[]>,
+): { rebased: Map<string, WorkspaceSpaceState[]>; needsAnotherRun: boolean } {
+  const current = useAppStore.getState().workspaces
+  const rebased = new Map<string, WorkspaceSpaceState[]>()
+  // Set when a Space with no mount was left alone because it changed or arrived meanwhile: the
+  // next run sees it as it is now. A Space the user gave a mount meanwhile is not one.
+  let needsAnotherRun = false
+  for (const before of started) {
+    const now = current.find(workspace => workspace.id === before.id)
+    if (!now) {
       continue
     }
-
-    const length = normalizeComparablePath(mount.rootPath, { lowercase: options.lowercase }).length
-    if (!best || length > best.rootPathLength) {
-      best = { mountId: mount.mountId, rootPathLength: length }
+    const repairedSpaces = repaired.get(before.id) ?? []
+    let didRepair = false
+    const spaces = now.spaces.map(space => {
+      const startedSpace = before.spaces.find(candidate => candidate.id === space.id)
+      const repairedSpace = repairedSpaces.find(candidate => candidate.id === space.id)
+      if (!startedSpace) {
+        needsAnotherRun ||= !space.targetMountId
+        return space
+      }
+      if (!repairedSpace || repairedSpace === startedSpace) {
+        return space
+      }
+      if (
+        space.targetMountId !== startedSpace.targetMountId ||
+        space.directoryPath !== startedSpace.directoryPath
+      ) {
+        needsAnotherRun ||= !space.targetMountId
+        return space
+      }
+      didRepair = true
+      return {
+        ...space,
+        targetMountId: repairedSpace.targetMountId,
+        directoryPath: repairedSpace.directoryPath,
+      }
+    })
+    if (didRepair) {
+      rebased.set(before.id, spaces)
     }
   }
+  return { rebased, needsAnotherRun }
+}
 
-  return best?.mountId ?? options.mounts[0].mountId
+// The list of projects, as the key a repair is run for: it changes when a project is added,
+// removed or reordered, not when a document inside one is written.
+function selectWorkspaceIdKey(state: AppStoreState): string {
+  return state.workspaces.map(workspace => workspace.id).join('|')
 }
 
 export function useWorkspaceMountRepair({
   enabled,
-  workspaces,
   requestPersistFlush,
 }: {
   enabled: boolean
-  workspaces: WorkspaceState[]
   requestPersistFlush?: () => void
 }): void {
   const [topologyRevision, setTopologyRevision] = useState(0)
@@ -154,10 +207,7 @@ export function useWorkspaceMountRepair({
     }
   }, [])
 
-  const workspaceKey = useMemo(
-    () => workspaces.map(workspace => workspace.id).join('|'),
-    [workspaces],
-  )
+  const workspaceKey = useAppStore(selectWorkspaceIdKey)
   const repairKey = useMemo(
     () => `${workspaceKey}::${String(topologyRevision)}::${String(repairKick)}`,
     [repairKick, topologyRevision, workspaceKey],
@@ -166,6 +216,8 @@ export function useWorkspaceMountRepair({
   const runningRef = useRef(false)
   const runningKeyRef = useRef<string | null>(null)
   const rerunRequestedRef = useRef(false)
+  const retryStopRef = useRef<(() => void) | null>(null)
+  useEffect(() => () => retryStopRef.current?.(), [])
 
   useEffect(() => {
     if (!enabled) {
@@ -191,11 +243,15 @@ export function useWorkspaceMountRepair({
       return
     }
 
+    retryStopRef.current?.()
+    retryStopRef.current = null
     const runKey = repairKey
+    const workspaces = useAppStore.getState().workspaces
     runningRef.current = true
     runningKeyRef.current = runKey
     let cancelled = false
     let repairCompleted = false
+    let runAgain = false
 
     void (async () => {
       const ready = await waitForControlSurfaceReady({ timeoutMs: 60_000 })
@@ -203,7 +259,6 @@ export function useWorkspaceMountRepair({
         return
       }
 
-      const lowercase = window.opencoveApi?.meta?.platform === 'win32'
       let didCreateMount = false
       const repairedSpacesByWorkspaceId = new Map<string, WorkspaceSpaceState[]>()
 
@@ -252,6 +307,8 @@ export function useWorkspaceMountRepair({
                     endpointId: 'local',
                     rootPath,
                     name: workspace.name.trim().length > 0 ? workspace.name.trim() : null,
+                    // No click happened here: the mount is repaired, the root is not approved.
+                    approve: false,
                   },
                 }),
             })
@@ -268,55 +325,10 @@ export function useWorkspaceMountRepair({
             return
           }
 
-          const mountIds = new Set(mountResult.mounts.map(mount => mount.mountId))
           const placeholderPath = isAllocateProjectPlaceholderPath(rootPath, workspace.id)
-
-          const repairedSpaces = workspace.spaces.map(space => {
-            const shouldRepairMount =
-              !space.targetMountId || !mountIds.has(space.targetMountId.trim())
-
-            if (!shouldRepairMount && !placeholderPath) {
-              return space
-            }
-
-            const mountId = resolveMountIdForSpace({
-              directoryPath: space.directoryPath,
-              mounts: mountResult.mounts,
-              lowercase,
-            })
-
-            let directoryPath = space.directoryPath
-            if (directoryPath.trim().length === 0) {
-              const mount = mountResult.mounts.find(item => item.mountId === mountId) ?? null
-              directoryPath = mount?.rootPath ?? directoryPath
-            } else if (
-              placeholderPath &&
-              normalizeComparablePath(directoryPath, { lowercase }) ===
-                normalizeComparablePath(rootPath, { lowercase })
-            ) {
-              const mount = mountResult.mounts.find(item => item.mountId === mountId) ?? null
-              directoryPath = mount?.rootPath ?? directoryPath
-            }
-
-            const nextTargetMountId = mountId.length > 0 ? mountId : (space.targetMountId ?? null)
-            const normalizedTargetMountId =
-              nextTargetMountId && nextTargetMountId.trim().length > 0
-                ? nextTargetMountId.trim()
-                : null
-
-            if (
-              normalizedTargetMountId === space.targetMountId &&
-              directoryPath === space.directoryPath
-            ) {
-              return space
-            }
-
-            return {
-              ...space,
-              targetMountId: normalizedTargetMountId,
-              directoryPath,
-            }
-          })
+          const repairedSpaces = workspace.spaces.map(space =>
+            repairSpaceBinding({ space, rootPath, mounts: mountResult.mounts, placeholderPath }),
+          )
 
           const didRepairSpaces = repairedSpaces.some(
             (space, index) => space !== workspace.spaces[index],
@@ -331,24 +343,43 @@ export function useWorkspaceMountRepair({
         notifyTopologyChanged()
       }
 
-      if (!cancelled && repairedSpacesByWorkspaceId.size > 0) {
-        repairWorkspaceSpaces(repairedSpacesByWorkspaceId)
-        requestPersistFlush?.()
+      if (!cancelled) {
+        const { rebased, needsAnotherRun } = rebaseRepairedSpaces(
+          workspaces,
+          repairedSpacesByWorkspaceId,
+        )
+        if (rebased.size > 0) {
+          repairWorkspaceSpaces(rebased)
+          requestPersistFlush?.()
+        }
+        runAgain = needsAnotherRun
       }
 
       repairCompleted = true
     })()
       .catch(() => undefined)
       .finally(() => {
-        if (!cancelled && repairCompleted) {
+        if (!cancelled && repairCompleted && !runAgain) {
           lastRepairedKeyRef.current = runKey
         }
         runningRef.current = false
         runningKeyRef.current = null
 
-        if (!cancelled && rerunRequestedRef.current) {
+        if (!cancelled && (rerunRequestedRef.current || runAgain)) {
           rerunRequestedRef.current = false
           setRepairKick(previous => previous + 1)
+        } else if (!cancelled && !repairCompleted) {
+          // A run that did not finish (the control surface was not ready, or it threw) tries
+          // again on the next write to the documents, as it did when every write restarted it.
+          retryStopRef.current?.()
+          const stop = useAppStore.subscribe((state, previous) => {
+            if (state.workspaces !== previous.workspaces) {
+              stop()
+              retryStopRef.current = null
+              setRepairKick(count => count + 1)
+            }
+          })
+          retryStopRef.current = stop
         }
       })
 
@@ -357,5 +388,5 @@ export function useWorkspaceMountRepair({
       runningRef.current = false
       runningKeyRef.current = null
     }
-  }, [enabled, repairKey, requestPersistFlush, workspaces])
+  }, [enabled, repairKey, requestPersistFlush])
 }

@@ -1,3 +1,4 @@
+import type { ApprovePathResult } from '../../shared/contracts/dto'
 import type {
   AttachTerminalInput,
   AttachTerminalResult,
@@ -37,12 +38,14 @@ import type {
   ConfigureAppUpdatesInput,
   GetCurrentReleaseNotesInput,
   ReleaseNotesCurrentResult,
+  ListWorkspacePathOpenersInput,
   ListWorkspacePathOpenersResult,
   OpenWorkspacePathInput,
   PersistWriteResult,
   ReadAppStateResult,
   ReadCanvasImageInput,
   ReadCanvasImageResult,
+  ReadOpenTargetsResult,
   WindowDisplayInfo,
   PerformanceDiagnosticsSnapshotResult,
   ReadAgentNodePlaceholderScrollbackInput,
@@ -81,10 +84,11 @@ import type {
   TerminalSessionStateEvent,
   WorkspaceDirectory,
   WriteCanvasImageInput,
+  WriteOpenTargetsInput,
+  WriteOpenTargetsResult,
   WriteAppStateInput,
   WriteAgentNodePlaceholderScrollbackInput,
   WriteNodeScrollbackInput,
-  WriteWorkspaceStateRawInput,
   WriteTerminalInput,
   DeleteCanvasImageInput,
   CopyEntryInput,
@@ -171,6 +175,7 @@ export interface OpenCoveApi {
     runtime: 'electron' | 'browser'
     platform: string
     mainPid: number | null
+    /** This client's own ConPTY: the default until the PTY host answers, and when it does not. */
     windowsPty: import('../../shared/contracts/dto').TerminalWindowsPty | null
   }
   debug?: {
@@ -223,11 +228,11 @@ export interface OpenCoveApi {
     readFileText: (payload: ReadFileTextInput) => Promise<ReadFileTextResult>
     writeFileText: (payload: WriteFileTextInput) => Promise<void>
     readDirectory: (payload: ReadDirectoryInput) => Promise<ReadDirectoryResult>
+    approvePath?: (payload: StatInput) => Promise<ApprovePathResult>
     stat: (payload: StatInput) => Promise<FileSystemStat>
   }
   persistence: {
     readWorkspaceStateRaw: () => Promise<string | null>
-    writeWorkspaceStateRaw: (payload: WriteWorkspaceStateRawInput) => Promise<PersistWriteResult>
     readAppState: () => Promise<ReadAppStateResult>
     writeAppState: (payload: WriteAppStateInput) => Promise<PersistWriteResult>
     readNodeScrollback: (payload: ReadNodeScrollbackInput) => Promise<string | null>
@@ -291,8 +296,13 @@ export interface OpenCoveApi {
     selectDirectory: () => Promise<WorkspaceDirectory | null>
     ensureDirectory: (payload: EnsureDirectoryInput) => Promise<void>
     copyPath: (payload: CopyWorkspacePathInput) => Promise<void>
-    listPathOpeners: () => Promise<ListWorkspacePathOpenersResult>
+    listPathOpeners: (
+      payload?: ListWorkspacePathOpenersInput,
+    ) => Promise<ListWorkspacePathOpenersResult>
     openPath: (payload: OpenWorkspacePathInput) => Promise<void>
+    /** Desktop only: the Web UI has neither, so executable definitions cannot be written there. */
+    readOpenTargets?: () => Promise<ReadOpenTargetsResult>
+    writeOpenTargets?: (payload: WriteOpenTargetsInput) => Promise<WriteOpenTargetsResult>
     writeCanvasImage: (payload: WriteCanvasImageInput) => Promise<void>
     readCanvasImage: (payload: ReadCanvasImageInput) => Promise<ReadCanvasImageResult | null>
     deleteCanvasImage: (payload: DeleteCanvasImageInput) => Promise<void>

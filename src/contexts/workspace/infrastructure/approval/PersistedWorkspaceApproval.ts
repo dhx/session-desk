@@ -1,44 +1,11 @@
-import { normalizePersistedAppState } from '../../../../platform/persistence/sqlite/normalize'
+import {
+  listPersistedWorkspaceApprovalRoots,
+  normalizeRootPath,
+} from '../../../../platform/persistence/sqlite/stateRootApproval'
 import type { ApprovedWorkspaceStore } from './ApprovedWorkspaceStore'
+import type { ApprovedRootsAdoption } from './ApprovedRootsAdoption'
 
-function normalizeRootPath(value: unknown): string | null {
-  if (typeof value !== 'string') {
-    return null
-  }
-
-  const trimmed = value.trim()
-  return trimmed.length > 0 ? trimmed : null
-}
-
-export function listPersistedWorkspaceApprovalRoots(appState: unknown): string[] {
-  const normalized = normalizePersistedAppState(appState)
-  if (!normalized) {
-    return []
-  }
-
-  const seen = new Set<string>()
-  const roots: string[] = []
-
-  for (const workspace of normalized.workspaces) {
-    const rootPath = normalizeRootPath(workspace.path)
-    if (rootPath && !seen.has(rootPath)) {
-      seen.add(rootPath)
-      roots.push(rootPath)
-    }
-
-    for (const space of workspace.spaces) {
-      const directoryPath = normalizeRootPath(space.directoryPath)
-      if (!directoryPath || seen.has(directoryPath)) {
-        continue
-      }
-
-      seen.add(directoryPath)
-      roots.push(directoryPath)
-    }
-  }
-
-  return roots
-}
+export { listPersistedWorkspaceApprovalRoots }
 
 const HYDRATION_RETRY_BACKOFF_MS = 250
 
@@ -61,6 +28,13 @@ function normalizeRoots(values: string[]): string[] {
 export function createPersistedWorkspaceApprovalGate(options: {
   approvedWorkspaces: ApprovedWorkspaceStore
   readAppState: () => Promise<unknown | null>
+  /**
+   * Without it the gate approves no persisted root: state is data and never approves a root. With
+   * it, the roots in state are approved once (state that predates this rule), and again only when
+   * the approvals file was lost (#889).
+   */
+  // @compat approved-roots-startup-adoption
+  adoption?: ApprovedRootsAdoption
   extraRoots?: string[]
   onError?: (error: unknown) => void
 }): {
@@ -87,19 +61,34 @@ export function createPersistedWorkspaceApprovalGate(options: {
     )
   }
 
+  // @compat approved-roots-startup-adoption
+  async function adoptPersistedRoots(): Promise<void> {
+    const { adoption } = options
+    if (!adoption || (await adoption.isComplete())) {
+      return
+    }
+
+    const appState = await options.readAppState()
+    const persistedRoots = normalizeRoots(listPersistedWorkspaceApprovalRoots(appState))
+
+    const { approvedWorkspaces } = options
+    await Promise.all(
+      persistedRoots.map(async rootPath => {
+        // The rejecting registration where the store has one: a root that did not reach its owner
+        // must keep the marker unwritten.
+        await (approvedWorkspaces.registerRootOrThrow ?? approvedWorkspaces.registerRoot)(rootPath)
+      }),
+    )
+    // Only after every root was approved: a failure above leaves it unmarked and retries.
+    await adoption.markComplete()
+  }
+
   async function hydrate(): Promise<void> {
     // Extra roots (for example the test workspace) do not depend on
     // persistence, so register them even when the read below fails.
     await registerExtraRoots()
 
-    const appState = await options.readAppState()
-    const persistedRoots = normalizeRoots(listPersistedWorkspaceApprovalRoots(appState))
-
-    await Promise.all(
-      persistedRoots.map(async rootPath => {
-        await options.approvedWorkspaces.registerRoot(rootPath)
-      }),
-    )
+    await adoptPersistedRoots()
   }
 
   function ensureHydrated(): Promise<void> {
@@ -147,6 +136,17 @@ export function createPersistedWorkspaceApprovalGate(options: {
       registerRoot: async rootPath => {
         await ensureHydrated()
         await options.approvedWorkspaces.registerRoot(rootPath)
+      },
+      registerRoots: async rootPaths => {
+        await ensureHydrated()
+        const { approvedWorkspaces } = options
+        if (approvedWorkspaces.registerRoots) {
+          await approvedWorkspaces.registerRoots(rootPaths)
+          return
+        }
+        await Promise.all(
+          rootPaths.map(async rootPath => approvedWorkspaces.registerRoot(rootPath)),
+        )
       },
       isPathApproved: async targetPath => {
         await ensureHydrated()

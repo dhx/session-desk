@@ -1,4 +1,5 @@
 import React from 'react'
+import { useSpaceDocumentRepair } from '../../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useCanvasDocumentReactions'
 import { act, render, renderHook } from '@testing-library/react'
 import { ReactFlowProvider, type Node, type ReactFlowInstance } from '@xyflow/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -12,7 +13,10 @@ import { useWorkspaceCanvasTaskEditor } from '../../../src/contexts/workspace/pr
 import type { CanvasSelectionCommands } from '../../../src/contexts/workspace/presentation/renderer/store/canvasStore.selection'
 import type { CanvasUiCommands } from '../../../src/contexts/workspace/presentation/renderer/store/canvasStore.ui'
 import { createCanvasDocumentHarness } from '../../support/canvasDocumentHarness'
-import { seedWorkspaceCanvasStore } from '../../support/workspaceCanvasStoreHarness'
+import {
+  replaceSpacesInStore,
+  seedWorkspaceCanvasStore,
+} from '../../support/workspaceCanvasStoreHarness'
 import { readWorkspaceDocument } from '../../../src/contexts/workspace/presentation/renderer/store/workspaceDocumentCommands'
 import {
   CanvasStoreProvider,
@@ -169,7 +173,7 @@ describe('Space rename through the canvas store', () => {
     const wrapper = createWrapper('workspace-a')
     const { result, harness } = renderSpaces({ wrapper })
 
-    act(() => result.current.activateSpaceTitle('space-1', 'near'))
+    act(() => result.current.startSpaceRename('space-1'))
     expect(wrapper.recorder.current().readUi().spaceRename).toEqual({
       spaceId: 'space-1',
       draft: 'Space 1',
@@ -187,7 +191,7 @@ describe('Space rename through the canvas store', () => {
     const wrapper = createWrapper('workspace-a')
     const { result, harness } = renderSpaces({ wrapper })
 
-    act(() => result.current.activateSpaceTitle('space-1', 'near'))
+    act(() => result.current.startSpaceRename('space-1'))
     const staleCommit = result.current.commitSpaceRename
 
     act(() => wrapper.recorder.current().commands.cancelSpaceRename())
@@ -202,7 +206,7 @@ describe('Space rename through the canvas store', () => {
     const other = { ...SPACE, id: 'space-2', name: 'Space 2' }
     const { result, harness } = renderSpaces({ wrapper, spaces: [SPACE, other] })
 
-    act(() => result.current.activateSpaceTitle('space-1', 'near'))
+    act(() => result.current.startSpaceRename('space-1'))
     act(() => result.current.commitSpaceRename('space-2'))
 
     expect(harness.notifications).not.toHaveBeenCalled()
@@ -210,25 +214,30 @@ describe('Space rename through the canvas store', () => {
 
   it('cancels the rename when its Space disappears', () => {
     const wrapper = createWrapper('workspace-a')
+    seedWorkspaceCanvasStore({ workspaceId: 'workspace-a', nodes: [NODE], spaces: [SPACE] })
     const { result, rerender } = renderHook(
-      (props: { spaces: WorkspaceSpaceState[] }) =>
-        useWorkspaceCanvasSpaces({
+      (props: { spaces: WorkspaceSpaceState[] }) => {
+        // The rename cancel is a document reaction of `CanvasEffects`, run here with the Spaces
+        // the spec hands it.
+        useSpaceDocumentRepair([NODE], props.spaces)
+        return useWorkspaceCanvasSpaces({
           workspaceId: 'workspace-a',
           activeSpaceId: null,
-          onActiveSpaceChange: vi.fn(),
           workspacePath: '/tmp/workspace',
           focusNodeTargetZoom: 1,
           standardWindowSizeBucket: 'regular',
           reactFlow: {} as ReactFlowInstance<Node<TerminalNodeData>>,
-          nodes: [NODE],
-          spaces: props.spaces,
-        }),
+        })
+      },
       { initialProps: { spaces: [SPACE] }, wrapper: wrapper.Wrapper },
     )
 
-    act(() => result.current.activateSpaceTitle('space-1', 'near'))
+    act(() => result.current.startSpaceRename('space-1'))
     expect(wrapper.recorder.current().readUi().spaceRename).not.toBeNull()
 
+    act(() => {
+      replaceSpacesInStore('workspace-a', [])
+    })
     rerender({ spaces: [] })
 
     expect(wrapper.recorder.current().readUi().spaceRename).toBeNull()
@@ -301,6 +310,8 @@ describe('Space target mount picker through the canvas store', () => {
 
     expect(wrapper.recorder.current().readUi()).toMatchObject({
       nodeDeleteConfirmation: null,
+      spaceNavigationAnchorId: null,
+      pendingNodeFocusId: null,
       spaceTargetMountPicker: null,
       spaceRename: null,
     })

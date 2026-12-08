@@ -14,15 +14,19 @@ const environment = vi.fn()
 const copy = vi.fn()
 const systemOpen = vi.fn()
 const canSystemOpen = vi.fn()
-vi.mock('../../src/contexts/workspace/presentation/renderer/utils/terminalLinkApi', () => ({
-  statTerminalLink: (...args: unknown[]) => stat(...args),
-  openTerminalUrl: (...args: unknown[]) => open(...args),
-  getTerminalLinkEnvironment: (...args: unknown[]) => environment(...args),
-  getTerminalSystemOpenCapability: () => Promise.resolve(true),
-  copyTerminalLink: (...args: unknown[]) => copy(...args),
-  openTerminalTargetWithSystem: (...args: unknown[]) => systemOpen(...args),
-  canOpenTerminalTargetWithSystem: (...args: unknown[]) => canSystemOpen(...args),
-}))
+vi.mock(
+  '../../src/contexts/workspace/presentation/renderer/utils/terminalLinkApi',
+  async importOriginal => ({
+    ...(await importOriginal<object>()),
+    statTerminalLink: (...args: unknown[]) => stat(...args),
+    openTerminalUrl: (...args: unknown[]) => open(...args),
+    getTerminalLinkEnvironment: (...args: unknown[]) => environment(...args),
+    getTerminalSystemOpenCapability: () => Promise.resolve(true),
+    copyTerminalLink: (...args: unknown[]) => copy(...args),
+    openTerminalTargetWithSystem: (...args: unknown[]) => systemOpen(...args),
+    canOpenTerminalTargetWithSystem: (...args: unknown[]) => canSystemOpen(...args),
+  }),
+)
 let container: HTMLDivElement
 function intent(overrides: Partial<TerminalLinkIntent> = {}): TerminalLinkIntent {
   return {
@@ -174,13 +178,15 @@ describe('terminal link action boundary', () => {
       />,
     )
     dispatch(
-      intent({ target: { kind: 'file', path: 'file:///Users/example/Development/nosh_android' } }),
+      intent({
+        target: { kind: 'file', path: 'file:///Users/example/Development/sample_project' },
+      }),
     )
     await waitFor(() =>
       expect(systemOpen).toHaveBeenCalledWith(
         expect.objectContaining({
           kind: 'directory',
-          path: '/Users/example/Development/nosh_android',
+          path: '/Users/example/Development/sample_project',
           endpointId: 'local',
         }),
         true,
@@ -305,9 +311,41 @@ describe('terminal link action boundary', () => {
     await screen.findByText('/repo/a.ts')
     stat.mockResolvedValue({ reason: 'forbidden' })
     fireEvent.click(screen.getByRole('button', { name: /Open file/ }))
-    await screen.findByText(/outside the allowed/i)
+    await screen.findByText(/operating system denied/i)
     expect(onOpenFileLink).not.toHaveBeenCalled()
     fireEvent.keyDown(document, { key: 'Tab' })
     expect(screen.getByRole('button', { name: 'Copy', exact: true })).toHaveFocus()
   })
+})
+
+it('discards a fallback result when any joined row has gone stale', async () => {
+  let finish!: (value: { kind: 'file' }) => void
+  let current = true
+  stat.mockResolvedValueOnce({ reason: 'not_found' }).mockReturnValueOnce(
+    new Promise(resolve => {
+      finish = resolve
+    }),
+  )
+  const onOpenFileLink = vi.fn()
+  render(
+    <TerminalLinkHost
+      containerRef={{ current: container }}
+      sessionId="one"
+      options={{ onOpenFileLink }}
+    />,
+  )
+  dispatch(
+    intent({
+      target: {
+        kind: 'file',
+        path: '/repo/Sources/a.ts',
+        fallback: { kind: 'file', rawTarget: '/repo/ources/a.ts' },
+      },
+      isCurrent: () => current,
+    }),
+  )
+  await waitFor(() => expect(stat).toHaveBeenCalledTimes(2))
+  current = false
+  await act(async () => finish({ kind: 'file' }))
+  expect(onOpenFileLink).not.toHaveBeenCalled()
 })

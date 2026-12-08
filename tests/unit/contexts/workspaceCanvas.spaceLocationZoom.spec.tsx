@@ -23,8 +23,10 @@ vi.mock('@xyflow/react', () => {
       maxZoom: number,
       _padding: number,
     ) => ({ x: 0, y: 0, zoom: maxZoom }),
-    useStore: (selector: (state: unknown) => unknown) =>
-      selector({ width: 1440, height: 900, minZoom: 0.1, maxZoom: 2 }),
+    // The size and the zoom limits are read when a command runs (`useStoreApi().getState()`).
+    useStoreApi: () => ({
+      getState: () => ({ width: 1440, height: 900, minZoom: 0.1, maxZoom: 2 }),
+    }),
   }
 })
 
@@ -112,8 +114,6 @@ describe('workspace canvas space location zoom', () => {
     function Harness(): React.JSX.Element {
       const { focusSpaceInViewport } = useWorkspaceCanvasSpaces({
         workspaceId: 'workspace-1',
-        activeSpaceId: null,
-        onActiveSpaceChange: () => undefined,
         workspacePath: '/tmp',
         focusNodeTargetZoom: 0.75,
         reactFlow: reactFlow as never,

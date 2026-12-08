@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { xtermOfMirror } from '../../../support/presentationMirror'
 import { TerminalPresentationSession } from '../../../../src/platform/terminal/presentation/TerminalPresentationSession'
 
 describe.each(['xterm', 'libghostty'])('TerminalPresentationSession (%s engine)', engine => {
@@ -142,5 +143,45 @@ describe.each(['xterm', 'libghostty'])('TerminalPresentationSession (%s engine)'
     expect(snapshot.serializedScreen).toContain('\u001b[?1000h')
     expect(snapshot.serializedScreen).toContain('\u001b[?1006h')
     expect(snapshot.serializedScreen).toContain('\u001b[?2004h')
+  })
+
+  describe('windowsPty in the snapshot', () => {
+    const OLD_CONPTY = { backend: 'conpty', buildNumber: 19045 } as const
+
+    it('reports the ConPTY the mirror parses with', async () => {
+      const session = new TerminalPresentationSession({
+        sessionId: 'windows-pty',
+        windowsPty: OLD_CONPTY,
+      })
+
+      expect((await session.snapshot()).windowsPty).toEqual(OLD_CONPTY)
+      session.dispose()
+    })
+
+    it('reports an explicit null when the mirror parses without ConPTY', async () => {
+      const session = new TerminalPresentationSession({
+        sessionId: 'no-windows-pty',
+        windowsPty: null,
+      })
+
+      const snapshot = await session.snapshot()
+      expect(snapshot.windowsPty).toBeNull()
+      expect('windowsPty' in snapshot).toBe(true)
+      session.dispose()
+    })
+
+    it('follows a value the host learns later', async () => {
+      const session = new TerminalPresentationSession({ sessionId: 'late', windowsPty: null })
+
+      session.setWindowsPty(OLD_CONPTY)
+
+      expect((await session.snapshot()).windowsPty).toEqual(OLD_CONPTY)
+      await session.applyOutput(1, `${'A'.repeat(80)}\r\nB`)
+      // Only xterm parses differently for ConPTY; libghostty-vt has no such setting.
+      if (engine === 'xterm') {
+        expect(xtermOfMirror(session).options.windowsPty).toEqual(OLD_CONPTY)
+      }
+      session.dispose()
+    })
   })
 })

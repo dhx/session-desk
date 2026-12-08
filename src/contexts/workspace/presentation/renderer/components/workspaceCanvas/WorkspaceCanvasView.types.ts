@@ -1,37 +1,19 @@
 import type * as React from 'react'
 import type { Edge, Node, NodeTypes, OnNodesChange } from '@xyflow/react'
-import type { WorkspacePathOpenerId } from '@shared/contracts/dto'
-import type { LabelColor, NodeLabelColorOverride } from '@shared/types/labelColor'
-import type {
-  ProjectRoleDefinition,
-  QuickCommand,
-  QuickPhrase,
-} from '@contexts/settings/domain/agentSettings'
-import type {
-  AgentNodeData,
-  TerminalNodeData,
-  WorkspaceSpaceRect,
-  WorkspaceSpaceState,
-} from '../../types'
-import type { WorkspaceArrangeStyle } from '../../utils/workspaceArrange'
-import type { SpaceExplorerOpenDocumentBlock } from './hooks/useSpaceExplorer.guards'
-import type {
-  SpaceVisual,
-  SpaceWorktreeMismatchDropWarningState,
-  SpaceWorktreeOperationPhase,
-  SpaceWorktreeOperationState,
-  WorkspaceCanvasQuickPreviewState,
-  WorkspaceCanvasProps,
-} from './types'
-import type { SpaceExplorerClipboardItem } from './view/WorkspaceSpaceExplorerOverlay.operations'
-import type { WorkspaceCanvasActionKind } from './view/WorkspaceCanvasActionBar'
-import type { CanvasLod } from './view/canvasLod'
+import type { TerminalNodeData, WorkspaceSpaceRect, WorkspaceSpaceState } from '../../types'
+import type { SpaceVisual, WorkspaceCanvasProps } from './types'
 
+/**
+ * What the canvas view renders and the handlers it hands to its elements: React Flow's, and those
+ * of the root element (pointer, wheel, click, paste, drag and drop). The actions of the chrome (the
+ * menus, the windows, the action bar, the top overlays, the Space overlay) are not props: each leaf
+ * reads its family of `CanvasCommands` from context (S9 of #647). The explorer, the worktree
+ * operations, the drop warning and the input mode are not props either: they are the canvas
+ * store's `ui` slice and the leaves that show them subscribe (#821 item 4).
+ */
 export interface WorkspaceCanvasViewProps {
   workspaceId: string
   canvasRef: React.RefObject<HTMLDivElement | null>
-  resolvedCanvasInputMode: string
-  isCanvasWheelGestureCaptureActive: boolean
   onCanvasClick: () => void
   handleCanvasPointerDownCapture: React.PointerEventHandler<HTMLDivElement>
   handleCanvasPointerMoveCapture: React.PointerEventHandler<HTMLDivElement>
@@ -41,14 +23,6 @@ export interface WorkspaceCanvasViewProps {
   handleCanvasPaste?: React.ClipboardEventHandler<HTMLDivElement>
   handleCanvasDragOver?: React.DragEventHandler<HTMLDivElement>
   handleCanvasDrop?: React.DragEventHandler<HTMLDivElement>
-  createNodeAtViewportCenter: (kind: WorkspaceCanvasActionKind) => void | Promise<void>
-  createNodeAtPoint: (
-    kind: WorkspaceCanvasActionKind,
-    point: { x: number; y: number },
-  ) => void | Promise<void>
-  createPluginNodeFromContextMenu: (pluginId: string) => void
-  clearActionBarTransientUi: () => void
-  resolveDropTargetLabel: (point: { x: number; y: number }) => string | null
   nodes: Node<TerminalNodeData>[]
   edges: Edge[]
   nodeTypes: NodeTypes
@@ -59,128 +33,24 @@ export interface WorkspaceCanvasViewProps {
   onNodeContextMenu: (event: React.MouseEvent, node: Node<TerminalNodeData>) => void
   onSelectionContextMenu: (event: React.MouseEvent, selectedNodes: Node<TerminalNodeData>[]) => void
   onNodeDragStart: (
-    event: React.MouseEvent,
+    event: MouseEvent | TouchEvent,
     node: Node<TerminalNodeData>,
     nodes: Node<TerminalNodeData>[],
   ) => void
   onSelectionDragStart: (event: React.MouseEvent, nodes: Node<TerminalNodeData>[]) => void
   onNodeDragStop: (
-    event: React.MouseEvent,
+    event: MouseEvent | TouchEvent,
     node: Node<TerminalNodeData>,
     nodes: Node<TerminalNodeData>[],
   ) => void
   onSelectionDragStop: (event: React.MouseEvent, nodes: Node<TerminalNodeData>[]) => void
-  isTrackpadCanvasMode: boolean
   useManualCanvasWheelGestures: boolean
-  isShiftPressed: boolean
   spaceVisuals: SpaceVisual[]
   spaceFramePreview: ReadonlyMap<string, WorkspaceSpaceRect> | null
-  openExplorerSpaceId: string | null
-  explorerClipboard: SpaceExplorerClipboardItem | null
-  quickPreview: WorkspaceCanvasQuickPreviewState | null
-  toggleSpaceExplorer: (spaceId: string) => void
-  closeSpaceExplorer: () => void
-  setExplorerClipboard: (next: SpaceExplorerClipboardItem | null) => void
-  findBlockingOpenDocument: (uri: string) => SpaceExplorerOpenDocumentBlock | null
-  previewFileInSpace: (
-    spaceId: string,
-    uri: string,
-    options?: {
-      explorerPlacementPx?: { left: number; top: number; width: number; height: number }
-    },
-  ) => void
-  openFileInSpace: (
-    spaceId: string,
-    uri: string,
-    options?: {
-      explorerPlacementPx?: { left: number; top: number; width: number; height: number }
-    },
-  ) => void
-  dismissQuickPreview: () => void
-  materializeQuickPreview: () => void
-  beginQuickPreviewDrag: (event: React.MouseEvent<HTMLElement>) => void
-  handleSpaceDragHandlePointerDown: (
-    event: React.PointerEvent<HTMLDivElement> | React.MouseEvent<HTMLDivElement>,
-    spaceId: string,
-    options?: { mode?: 'auto' | 'region' },
-  ) => void
-  commitSpaceRename: (spaceId: string) => void
-  activateSpaceTitle: (spaceId: string, lod: CanvasLod) => void
-  setSpaceLabelColor: (spaceId: string, labelColor: LabelColor | null) => void
   selectedNodeCount: number
-  isMinimapVisible: boolean
-  minimapNodeColor: (node: Node<TerminalNodeData>) => string
-  onMinimapVisibilityChange: (isVisible: boolean) => void
   spaces: WorkspaceSpaceState[]
-  activateSpace: (spaceId: string) => void
-  activateAllSpaces: () => void
-  onOpenSpaceContextMenu?: (spaceId: string, anchor: { x: number; y: number }) => void
-  createTerminalNode: () => Promise<void>
-  createNoteNodeFromContextMenu: () => void
-  createWebsiteNodeFromContextMenu: () => void
-  arrangeAll: (style?: WorkspaceArrangeStyle) => void
-  arrangeCanvas: (style?: WorkspaceArrangeStyle) => void
-  arrangeInSpace: (spaceId: string, style?: WorkspaceArrangeStyle) => void
-  createTaskFromContextMenu: () => void
-  openRoleCreator: () => void
-  openAgentLauncher: () => void
-  openAgentLauncherForProvider: (provider: AgentNodeData['provider']) => void
-  projectRoles: ProjectRoleDefinition[]
-  runProjectRoleFromContextMenu: (roleId: string) => void
-  openRoleEditor: (roleId: string) => void
-  deleteProjectRole: (roleId: string) => void
-  runQuickCommand: (command: QuickCommand) => Promise<void>
-  insertQuickPhrase: (phrase: QuickPhrase) => void
-  openQuickMenuSettings: () => void
-  createSpaceFromSelectedNodes: () => void
-  createSpaceFromNodeDirectory: (nodeId: string) => void
-  createChildSpaceInParent: (
-    parentSpaceId: string,
-    options?: { anchor?: { x: number; y: number } | null; nodeIds?: string[] },
-  ) => string | null
-  createEmptySpaceAtPoint: (point: { x: number; y: number }) => void
-  confirmSpaceTargetMountPicker: () => void
-  cancelSpaceTargetMountPicker: () => void
-  clearNodeSelection: () => void
-  canConvertSelectedNoteToTask: boolean
-  isConvertSelectedNoteToTaskDisabled: boolean
-  convertSelectedNoteToTask: () => void
-  setSelectedNodeLabelColorOverride: (labelColorOverride: NodeLabelColorOverride) => void
-  taskTitleProviderLabel: string
-  taskTitleModelLabel: string
   taskTagOptions: string[]
-  closeRoleCreator: () => void
-  createRole: () => void
-  closeTaskEditor: () => void
-  generateTaskEditorTitle: () => Promise<void>
-  saveTaskEdits: () => Promise<void>
-  confirmNodeDelete: () => Promise<void>
-  spaceWorktreeMismatchDropWarning: SpaceWorktreeMismatchDropWarningState | null
-  cancelSpaceWorktreeMismatchDropWarning: () => void
-  continueSpaceWorktreeMismatchDropWarning: () => void
   agentSettings: WorkspaceCanvasProps['agentSettings']
-  onChangePreserveWindowSizesOnArrange: WorkspaceCanvasProps['onChangePreserveWindowSizesOnArrange']
   workspacePath: string
-  openSpaceActionMenu: (spaceId: string, anchor: { x: number; y: number }) => void
-  copySpacePath: (spaceId: string) => Promise<void> | void
-  openSpacePath: (spaceId: string, openerId: WorkspacePathOpenerId) => Promise<void> | void
-  spaceWorktreeOperations: SpaceWorktreeOperationState[]
   worktreesRoot: string
-  openSpaceCreateWorktree: (spaceId: string, anchor: { x: number; y: number }) => void
-  openSpaceArchive: (spaceId: string, anchor: { x: number; y: number }) => void
-  closeSpaceWorktree: (operationId: string) => void
-  setSpaceWorktreeOperationPhase: (operationId: string, phase: SpaceWorktreeOperationPhase) => void
-  onShowMessage?: WorkspaceCanvasProps['onShowMessage']
-  onAppendSpaceArchiveRecord: WorkspaceCanvasProps['onAppendSpaceArchiveRecord']
-  updateSpaceDirectory: (
-    spaceId: string,
-    directoryPath: string,
-    options?: {
-      markNodeDirectoryMismatch?: boolean
-      archiveSpace?: boolean
-      renameSpaceTo?: string
-    },
-  ) => void
-  getSpaceBlockingNodes: (spaceId: string) => { agentNodeIds: string[]; terminalNodeIds: string[] }
-  closeNodesById: (nodeIds: string[]) => Promise<void>
 }

@@ -1,3 +1,5 @@
+import { createAppError } from '../../../src/shared/errors/appError'
+import { terminalSpawnApplicationDescriptor } from '../../../src/shared/errors/terminalSpawnErrorReasons'
 import { setDocumentNodes } from '../../support/documentNodes'
 import { act } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -156,16 +158,18 @@ describe('the task actions', () => {
     expect(rendered.flushes).toHaveLength(2)
   })
 
-  it('does not flush for a requirement that is empty', () => {
+  it.each(['', '  \n  '])('writes and flushes an empty requirement %j', requirement => {
     const rendered = renderTaskActions({ a: { nodes: [task()] } })
     settle(rendered)
 
     act(() => {
-      rendered.refs.requirement.ref.current('task-a', '   ')
+      rendered.refs.requirement.ref.current('task-a', requirement)
     })
 
-    expect(rendered.harness.notifications).not.toHaveBeenCalled()
-    expect(rendered.flushes).toHaveLength(0)
+    expect(taskOf(A, 'task-a').requirement).toBe('')
+    expect(rendered.harness.notifications).toHaveBeenCalledTimes(1)
+    expect(rendered.flushes).toHaveLength(1)
+    expect(rendered.flushes[0].document.nodes[0].data.task?.requirement).toBe('')
   })
 })
 
@@ -252,6 +256,21 @@ describe('the task run flushes', () => {
     expect(rendered.flushes).toHaveLength(1)
     expect(rendered.flushes[0].notificationsBefore).toBe(1)
     expect(rendered.flushes[0].document.nodes[0].data.lastError).toBe('messages.agentLaunchFailed')
+  })
+
+  // #892: a refused binding is shown on the task, never left as an unhandled rejection.
+  it('writes the outside-mount refusal on the task and launches nothing', async () => {
+    launch.binding.mockRejectedValue(
+      createAppError(terminalSpawnApplicationDescriptor('space_outside_worker_mount')),
+    )
+    const rendered = renderTaskActions({
+      a: { nodes: [taskNodeWith('task-a', { requirement: 'Ship it' })] },
+    })
+
+    await run(rendered)
+
+    expect(nodeOf(A, 'task-a').data.lastError).toBe('messages.spaceOutsideWorkerMount')
+    expect(launch.session).not.toHaveBeenCalled()
   })
 
   it('flushes on the write that links the agent in the workspace that started the run after a switch', async () => {
@@ -357,6 +376,21 @@ describe('the task resume flushes', () => {
     expect(launch.session).not.toHaveBeenCalled()
   })
 
+  // #892 (L5): a refusal for a folder outside the Worker's mount is not a mount-list failure.
+  it('writes the outside-mount refusal as its own message, not as a mount-list failure', async () => {
+    launch.binding.mockRejectedValue(
+      createAppError(terminalSpawnApplicationDescriptor('space_outside_worker_mount')),
+    )
+    const rendered = renderTaskActions({ a: { nodes: [withRecord()] } })
+
+    await resume(rendered)
+
+    expect(rendered.flushes[0].document.nodes[0].data.lastError).toBe(
+      'messages.spaceOutsideWorkerMount',
+    )
+    expect(launch.session).not.toHaveBeenCalled()
+  })
+
   it('flushes once, on the write that links the resumed agent', async () => {
     launch.session.mockResolvedValue(LAUNCHED)
     const rendered = renderTaskActions({ a: { nodes: [withRecord()] } })
@@ -459,6 +493,18 @@ describe('the role run flushes', () => {
     expect(rendered.flushes[0].notificationsBefore).toBe(1)
     expect(rendered.flushes[0].document.nodes[0].data.lastError).toBe('messages.agentLaunchFailed')
     expect(rendered.onShowMessage).toHaveBeenCalledWith('messages.agentLaunchFailed', 'error')
+  })
+
+  it('shows the outside-mount refusal on the role and launches nothing', async () => {
+    launch.binding.mockRejectedValue(
+      createAppError(terminalSpawnApplicationDescriptor('space_outside_worker_mount')),
+    )
+    const rendered = renderRoleActions({ a: { nodes: nodes() } })
+
+    await run(rendered)
+
+    expect(nodeOf(A, 'role-a').data.lastError).toBe('messages.spaceOutsideWorkerMount')
+    expect(launch.session).not.toHaveBeenCalled()
   })
 
   it('does not flush when the prompt is refused for the provider', async () => {

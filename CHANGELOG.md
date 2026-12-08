@@ -11,11 +11,83 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - Plugins: `host.spaces.list`, `create` and `update` list Spaces, create an empty top-level Space beside the canvas content and rename or recolour one; open windows show the change at once. (#30)
 - Terminals: an optional libghostty-vt engine for the screen state that restores terminals after a reload or reconnect, chosen with `SESSION_DESK_TERMINAL_ENGINE=libghostty`; xterm stays the default.
 - Terminals: the worker logs which terminal engine it runs and warns about an unknown `SESSION_DESK_TERMINAL_ENGINE` value; a libghostty-vt module that fails to load, or a terminal it cannot create, falls back to xterm instead of leaving the terminal closed.
+- Open in: WezTerm on Windows, macOS and Linux. It now shows in a Space's Open in menu whenever it is installed, and opens a new WezTerm window in that folder; on Linux it is no longer hidden behind the other terminals. All terminal apps (Terminal, iTerm, Warp, Ghostty, WezTerm) are now listed together right after the file manager. (#886, #249)
+- Open in: add your own programs to a Space's Open in menu in Settings > Open in. Each target is a program with arguments such as `{path}`, kept on this computer only.
+
+### Changed
+
+- Desktop: OpenCove now runs on Electron 45 (Chromium 156, Node 24) instead of Electron 41, which no longer gets security fixes. macOS 13 (Ventura) or later is now required; on macOS 12 the app does not start. Installers are a few MB smaller. (#858, #864)
+- Notifications: when the system refuses an agent notification, OpenCove now shows its in-app notification card instead, once per waiting agent, even if the in-app banner is turned off. Builds that are not code-signed get no macOS system notifications under Electron 45, so on those builds agent alerts come as in-app cards. (#864)
+- Canvas: in far view a Space's name is now only a way in. Click it, or press Enter, to fly to the Space; it no longer shows the files and … buttons when you point at it, and you rename a Space up close. Names no longer run past their Space or cover other Spaces: a long name is cut to its Space's width and shows in full while you point at it, and when Spaces sit close together a name moves onto its own Space's edge instead of over the one above. (#869)
 
 ### Fixed
 
+- Terminal: a terminal created from the command line (`opencove node create`) or by anything other than a window now keeps its output across a restart, even if no window ever saved it, and a terminal whose command finished before the first save keeps its last screen. Windows and Web tabs no longer upload a running terminal's whole history every couple of seconds; the Worker saves it once. (#919)
+- After a restart, a restored terminal no longer shows "Terminal size could not be confirmed" when its first resize happened before it finished connecting. (#900)
+- Security: a project folder now becomes approved for terminals and file access only when you approve it (the folder picker, Approve folder or Add Project), no longer because it appears in saved workspace data or because the app repaired a project's mount. Projects you already had are approved once when you upgrade. On Windows, an approved folder no longer also approves a sibling folder that differs only in letter case. (#889, #901)
+- Sync: an open window or Web tab no longer stops showing other windows' changes after one of its own saves fails. A failed save now keeps your unsaved change, keeps pulling what other windows did, and tries again with a growing pause; a save that lost a race to another window is retried quietly and only reported if it keeps losing. Two windows opened together no longer fight over the terminal display baseline: the first one saved is kept. (#911)
+- Starting a terminal or agent in a Space bound to a remote Worker no longer clears the binding or runs on this computer when the Space's folder is outside the Worker's mounted folder; it shows why instead.
+- On Windows, a Space whose folder differs from its project folder only in letter case can be opened and launched again.
+- Terminal: when a window's size could not be confirmed, the "Retry sizing" notice now floats over the top of the terminal instead of pushing it down, so the bottom lines of a restored program such as Claude Code are no longer cut off. (#712)
+- Terminal: the notices a window shows when it could not start or recover (the error, the reconnect and folder-approval messages) now float over the top of the terminal instead of pushing it down, so the last lines of a running program are no longer cut off. A tall set of notices scrolls instead of filling the window.
+- Canvas: clicking a Space in the sidebar now moves the camera once instead of twice, and a plugin window that opens late no longer pulls you back to the project you left.
+- Terminal: terminals running on a Worker with another operating system now wrap long lines as they do on that machine, in the terminal itself and in what OpenCove restores after a reconnect.
+- Terminal: terminals no longer leave stale characters behind redrawn text, most visible on Windows with full-screen programs such as Claude Code, and emoji now take two columns in the terminal as they do in VS Code and Windows Terminal. (#885, #765)
+- Canvas: the animated background now stops while OpenCove is not the focused window, so OpenCove uses far less CPU and GPU when you work in other apps, and the other apps stay smooth. It picks up again where it was when you come back. (#882)
+- Linux: the OpenCove window now identifies itself as `OpenCove`, matching its launcher entry, instead of `opencove`. On Wayland desktops, which match these names exactly, the dock or taskbar can now link the window to the OpenCove icon. (#876)
+- Agents: restored Claude Code and Codex windows no longer stay on Working after OpenCove restarts when the conversation was compacted or cut off mid-turn. (#872)
+- Windows: `opencove` now also works in Git Bash after Settings → Install CLI; if you installed the CLI before this version, run Install CLI once more to add the Git Bash launcher. In WSL, the Windows launcher now says it does not run there instead of failing. (#839, #850)
+- Terminal: the mouse wheel now scrolls full-screen terminal programs such as Codex on Windows, and in wide terminals on every platform; mouse input that has to arrive as raw bytes is no longer re-encoded on its way to the program. (#795, #847)
+- Agents: when the Claude Code hook install fails, an agent's status now goes back to Standby after each turn instead of staying on Working. (#795, #847)
+- CLI: `opencove worker stop` now asks the Worker to shut down, so it saves its state and cleans up on Windows too instead of being cut off; a signal is only the fallback. Two `opencove worker start` calls in quick succession no longer fail: the second waits up to 3 seconds for the first to come up and uses it. (#788, #844)
+- Terminal: terminals no longer stay blank when their project folder arrives from a sync or a restore instead of from adding a project. They start without a reload; a folder that is still not approved now shows Approve folder and Retry on the window. (#884, #427)
+- Canvas: the Files window of a Space whose folder is outside its project's mounted folder (a worktree beside the project, or a Space that arrived from a sync) now lists the folder instead of failing with "The request was invalid."; a folder that is not approved yet shows Approve folder, and a retry is offered only where it can help.
+- Terminal: a restored terminal no longer starts at a small 80 × 24 grid inside a larger window when it was never resized; it starts at a size that fits its window. (#905)
+
+## [0.5.3] - 2026-12-01
+
+OpenCove 0.5.3 opens terminal file links that used to fail, keeps the CLI and Desktop on their own profile, fixes Install CLI on Windows, and fixes many canvas, agent and terminal issues.
+
+### Added
+
+- Canvas: right-click a folder window and choose Create Space from This Directory to create a top-level Space bound to that folder and its project mount; when the folder is outside every project mount, OpenCove warns and creates nothing. (#757)
+
+### Changed
+
+- Performance: moving, resizing or renaming a window, and terminal or agent activity on the canvas, no longer redraw the sidebar, the header and the open panels; only the part that shows the change redraws. (#821, #840)
+- CLI: outside OpenCove, the installed `opencove` command now acts only on the installed app's profile, and a source checkout only on the development profile. It no longer starts or connects to a Worker of the other profile; when only that one runs, the error says so. Pass `--user-data` to choose a profile. Inside OpenCove nothing changes. (#783, #833)
+- Desktop: opening OpenCove a second time on the same profile now brings the open window to the front instead of starting a second copy. (#783, #833)
+- CLI: `opencove worker stop` refuses to stop a Worker that belongs to a managed (SSH) deployment unless you pass `--force`. (#783, #833)
+- Settings: when the app uses a Worker started from the CLI with a different OpenCove version, Settings → Worker says so, with the step to restart it from its terminal. (#833)
+- CLI: `opencove agent stop` now closes the agent's window, as Close in the app does, instead of only ending its process, and it refuses terminal windows (use `opencove node delete` for those). A closed agent window's replies stay readable with `opencove agent read --node <full id>`, each for 30 days after it was recorded, also after its Space is archived or its project removed. (#786, #804)
+
+### Fixed
+
+- Windows: Settings → Install CLI now adds the command's folder to your user PATH, keeping the entries already there as they are, and the installed `opencove` command finds the app wherever it is installed, including paths with spaces, `(x86)`, `&` or non-English letters such as a Chinese user name. Before, the PATH step always failed with "Something went wrong", and the command reported "CLI entry not found". (#766, #841)
+- Canvas: a terminal running an agent (for example after typing `claude` in it) now takes the agent colour inside the window, not only in its header, and Arrange sizes and orders it as an agent; it goes back to the terminal colour and size after the agent exits. The agent window's Reload session button now shows the reload icon instead of an undo arrow. (#818)
+- Canvas: when someone else (another client, or an agent) moves a window while you drag a different one past it, the window is pushed away from where it is now, instead of jumping back toward where it was when your drag started. (#760, #831)
+- Canvas: switching projects while the "worktree mismatch" warning of a window drop is open now closes the warning as a Cancel and puts the window back, instead of losing the drop. (#774, #831)
+- Canvas: after a Space is re-mounted or its folder changes, its folder, file and task windows show the new mount or working directory right away, instead of the old one until something else redraws them. (#810, #822)
+- Tasks: clearing a task's requirement now sticks when you click away, and tasks without a requirement keep their status, labels, and agent sessions after a reload. (#815)
+- Notes: a note longer than its window scrolls with the mouse wheel and trackpad again; so do plugin windows whose content overflows. (#817)
+- Agents: a Claude Code window's title now follows the session's own title: a `/rename` shows up right away, a generated title replaces the first prompt when it arrives, and a session that starts with a command such as `/model` is no longer titled `<local-command-caveat>…`. Resumed windows follow their session too; a window you renamed in OpenCove keeps your name. (#811)
+- Website windows: after you switch projects, hide a website window with a label filter, or reload the window, its page no longer leaves an invisible area behind that blocks clicks on the canvas and on other windows. The page keeps running in the background, and a website window that was showing when you left shows its page again when you return, without a click. (#814)
+- Worker: saving Worker settings while no Worker runs is guarded by the same lock the Worker holds, so a crashed OpenCove process can no longer leave a lock directory behind that blocks those saves, and a Worker no longer waits up to 5 seconds for it at start-up. Quit an older OpenCove before starting a newer one on the same profile. (#721, #802)
+- Terminal: switching projects no longer types text such as `1016;2$y2027;0$y` into a terminal whose history contains a TUI's startup probes; a restored terminal now answers nothing in replayed output, and each replay that dropped replies is logged to `runtime-diagnostics.log`. (#455, #806)
+- Terminal: on macOS, Chinese (IME) text typed after moving the cursor with Option/Cmd+← now arrives as typed, instead of repeating the end of the line. (#812)
+- Space Archives: a record's menu now opens above the Archives window, so Delete can be clicked; a menu opened from any dialog now always appears above it. (#689, #801)
+- Agents: when an agent's process ends, the Worker records it as exited or failed with its exit code and time, also when no OpenCove window is open; `opencove node list` and `node get` report `exitCode` and `endedAt`, so the CLI no longer shows a finished agent as running. (#786, #799)
+- Agent: Claude Code windows no longer show a degraded badge after background task notifications, and show working only while conversation compaction is running; each transition to degraded is now logged with its reason. (#813)
 - CLI: a terminal or agent running on a remote Worker now gets one clear answer, `canvas_unreachable` (exit 4), when it tries to read or change the Home canvas, instead of misleading "not found" or "not running" errors; `opencove whoami` says whether the canvas is reachable. Such a session can no longer attach to the hosting Worker's terminals or read its agents' run state. (#785, #797)
 - Windows: quitting OpenCove asks the Worker it started to finish saving terminal state and release its locks before it exits, as on macOS and Linux, instead of ending it at once; the quit is forced only after the usual stop timeout. Each local Worker start attempt now logs how it ended and how long it took. (#787, #722, #796)
+- Terminal: clicking a file path outside the Space's folder (another worktree, `/tmp`, `~/Downloads`) opens the file, instead of showing a link card with a disabled Open button. For a file outside your approved folders the card offers Open file… (⌘/Ctrl-click goes straight there), and a native dialog asks whether to open only that file or allow its folder. A terminal on a remote Worker never opens a file from this computer instead. (#820)
+- Terminal: a file path or URL next to full-width punctuation such as `（`, `：` or `，` links only the path, not the Chinese text in front of it. (#828)
+- Terminal: a file path that Claude Code or Codex breaks across two lines at the window's right edge opens as one link from either half. (#830)
+- Projects: after adding a project by typing its path instead of choosing Browse, terminals on its canvas start right away instead of failing with "The selected path is outside approved workspaces" until a restart, and file, worktree and open-path actions accept it too. (#819)
+- Projects: when reading saved approvals fails at start-up (for example while the Worker is still starting), the approved project folders are read again on next use, instead of being treated as unapproved until a restart. (#720, #755)
+- Spaces: opening a file into a Space from its explorer or from a terminal link grows the Space and pushes neighbours around where the new window actually lands. (#725, #756)
+- Tasks: the task status menu shows each status in full instead of cutting it to one letter; a select's menu is as wide as its longest option and stays inside the window. (#823)
+- Documents: a pending jump to a line in a document that was closed or replaced in the meantime is dropped instead of lingering. (#809)
 
 ## [0.5.2] - 2026-11-21
 

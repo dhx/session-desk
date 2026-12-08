@@ -11,7 +11,6 @@ import {
 } from '../../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/WorkspaceDocumentNavigationContext'
 import { resolveSpaceExplorerPreviewDisplay } from '../../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useSpaceExplorer.helpers'
 import { resolveFlowRectPlacement } from '../../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useSpaceExplorer.placement'
-import { useCanvasSpaceExplorer } from '../../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useCanvasSpaceExplorer'
 import { useWorkspaceCanvasSpaceExplorer } from '../../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useSpaceExplorer'
 import { useWorkspaceDocumentOpening } from '../../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useWorkspaceDocumentOpening'
 import type { TerminalNodeData } from '../../../src/contexts/workspace/presentation/renderer/types'
@@ -299,10 +298,11 @@ describe('the push-away of a document opened from a terminal link, through the P
           nodeTypesParameters={{} as never}
           collapse={{ expandNode: vi.fn() } as never}
           openSpaceExplorer={vi.fn()}
-          openExplorerSpaceId={null}
           workspaceId="workspace"
           workspacePath="/repo"
-          nodeStore={{ createDocumentNode, createFolderNode }}
+          createDocumentNode={createDocumentNode}
+          createFolderNode={createFolderNode}
+          commands={{} as never}
           onShowMessage={onShowMessage}
         >
           <NavigationProbe capture={capture} />
@@ -330,20 +330,15 @@ describe('the push-away through the explorer carrier of the canvas', () => {
     mocks.resolveFilesystem.mockReturnValue({
       readFileBytes: vi.fn(async () => ({ bytes: new Uint8Array(3) })),
     })
-    const canvasState = { canvasRef }
-    const agentSettings = { standardWindowSizeBucket: 'regular' }
     await expectsWriterOfTheRender({
       assign: assignMock,
       useHook: () =>
-        useCanvasSpaceExplorer({
+        useWorkspaceCanvasSpaceExplorer({
           workspaceId: 'workspace',
-          canvasState,
-          nodeStore: {
-            createDocumentNode,
-            createImageNode,
-          },
-          agentSettings,
-          spaces: [TARGET],
+          canvasRef,
+          createDocumentNode,
+          createImageNode,
+          standardWindowSizeBucket: 'regular',
           reactFlow,
           nodeDragSession: {},
           finalizeDraggedNodeDrop: vi.fn(),
@@ -380,7 +375,8 @@ describe('the push-away of the filesystem nodes', () => {
         useFilesystemNodes({
           workspaceId: 'workspace',
           workspacePath: '/repo',
-          nodeStore: { createDocumentNode, createFolderNode },
+          createDocumentNode,
+          createFolderNode,
           onShowMessage,
         } as never),
       invoke: async ({ hook }) => {

@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { join } from 'node:path'
 import { IPC_CHANNELS } from '../../../src/shared/contracts/ipc'
 import type { ApprovedWorkspaceStore } from '../../../src/contexts/workspace/infrastructure/approval/ApprovedWorkspaceStore'
 import { invokeHandledIpc } from './ipcTestUtils'
 import { toFileUri } from '../../../src/contexts/filesystem/domain/fileUri'
+import { DESKTOP_RENDERER_URL } from '../../support/desktopRendererUrl'
 
 function createIpcHarness() {
   const handlers = new Map<string, (...args: unknown[]) => unknown>()
@@ -41,7 +41,7 @@ describe('IPC filesystem handlers', () => {
     vi.resetModules()
     const { handlers, ipcMain, shell } = createIpcHarness()
     const mainFrame = {
-      url: pathToFileURL(resolve('src/contexts/filesystem/presentation/renderer/index.html')).href,
+      url: DESKTOP_RENDERER_URL,
     }
     const sender = { mainFrame }
     vi.doMock('electron', () => ({
@@ -99,6 +99,54 @@ describe('IPC filesystem handlers', () => {
 
     disposable.dispose()
     expect(ipcMain.removeHandler).toHaveBeenCalledWith(IPC_CHANNELS.filesystemReadFileText)
+  })
+
+  // #888: a desktop explorer with no mount reads a folder through this channel; its approval check
+  // is the only fence of that read, so it is pinned here.
+  it('refuses to list an unapproved directory', async () => {
+    vi.resetModules()
+    const { handlers, ipcMain, shell } = createIpcHarness()
+    vi.doMock('electron', () => ({ ipcMain, shell }))
+    const store = createApprovedWorkspaceStoreMock({ isPathApproved: false })
+    const { registerFilesystemIpcHandlers } =
+      await import('../../../src/contexts/filesystem/presentation/main-ipc/register')
+    const disposable = registerFilesystemIpcHandlers(store)
+    const baseDir = await mkdtemp(join(tmpdir(), 'opencove-test-fs-ipc-list-unapproved-'))
+    await writeFile(join(baseDir, 'secret.md'), 'x', 'utf8')
+    try {
+      await expect(
+        invokeHandledIpc(handlers.get(IPC_CHANNELS.filesystemReadDirectory), null, {
+          uri: toFileUri(baseDir),
+        }),
+      ).rejects.toThrow(/outside approved workspaces/i)
+      expect(store.isPathApproved).toHaveBeenCalledWith(baseDir)
+    } finally {
+      disposable.dispose()
+      await rm(baseDir, { recursive: true, force: true })
+    }
+  })
+
+  it('lists an approved directory that is outside any mount root', async () => {
+    vi.resetModules()
+    const { handlers, ipcMain, shell } = createIpcHarness()
+    vi.doMock('electron', () => ({ ipcMain, shell }))
+    const store = createApprovedWorkspaceStoreMock({ isPathApproved: true })
+    const { registerFilesystemIpcHandlers } =
+      await import('../../../src/contexts/filesystem/presentation/main-ipc/register')
+    const disposable = registerFilesystemIpcHandlers(store)
+    const baseDir = await mkdtemp(join(tmpdir(), 'opencove-test-fs-ipc-list-approved-'))
+    await writeFile(join(baseDir, 'hello.md'), 'x', 'utf8')
+    try {
+      const result = (await invokeHandledIpc(
+        handlers.get(IPC_CHANNELS.filesystemReadDirectory),
+        null,
+        { uri: toFileUri(baseDir) },
+      )) as { entries: Array<{ name: string }> }
+      expect(result.entries.map(entry => entry.name)).toEqual(['hello.md'])
+    } finally {
+      disposable.dispose()
+      await rm(baseDir, { recursive: true, force: true })
+    }
   })
 
   it('reads and writes file content when approved', async () => {

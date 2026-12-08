@@ -16,6 +16,10 @@ import {
   resolveAgentLaunchEnv,
   type AgentSettings,
 } from '@contexts/settings/domain/agentSettings'
+import {
+  resolveAgentNodeMinSize,
+  resolveNodeInitialTerminalPtyGeometry,
+} from '@contexts/workspace/domain'
 import { isRemoteNodeWorkerBinding } from '@shared/types/nodeWorkerBinding'
 
 interface HydrateAgentNodeInput {
@@ -30,6 +34,7 @@ interface FailedAgentFallbackInput {
   agent: AgentNodeData
   profileId?: string | null
   errorMessage: string
+  geometry: { cols: number; rows: number }
 }
 
 async function fallbackToFailedAgentTerminal({
@@ -38,6 +43,7 @@ async function fallbackToFailedAgentTerminal({
   agent,
   profileId,
   errorMessage,
+  geometry,
 }: FailedAgentFallbackInput): Promise<Node<TerminalNodeData>> {
   const now = new Date().toISOString()
 
@@ -46,8 +52,7 @@ async function fallbackToFailedAgentTerminal({
       canvasNodeId: node.id,
       cwd,
       ...(profileId ? { profileId } : {}),
-      cols: 80,
-      rows: 24,
+      ...geometry,
     })
 
     return {
@@ -140,10 +145,6 @@ export async function hydrateAgentNode({
     }
   }
 
-  const hasActiveAgentStatus =
-    node.data.status === 'running' ||
-    node.data.status === 'standby' ||
-    node.data.status === 'restoring'
   const hasRecoverableAgentStatus = node.data.status !== 'stopped'
 
   const resolvedPendingResumeSessionId =
@@ -170,6 +171,14 @@ export async function hydrateAgentNode({
     hasRecoverableAgentStatus &&
     !isResumeSessionBindingVerified(sanitizedAgent) &&
     sanitizedAgent.prompt.trim().length === 0
+  // Agent frames are at least the agent minimum size, as on the Worker's restore path (#905).
+  const geometry = resolveNodeInitialTerminalPtyGeometry({
+    minSize: resolveAgentNodeMinSize(),
+    width: node.data.width,
+    height: node.data.height,
+    terminalGeometry: node.data.terminalGeometry,
+    terminalFontSize: agentSettings.terminalFontSize,
+  })
   const terminalProfileId = node.data.profileId ?? agentSettings.defaultTerminalProfileId ?? null
   const agentFullAccess = node.data.agent?.agentFullAccess ?? agentSettings.agentFullAccess
   const codexReuseRunningAppServer = agentSettings.codexReuseRunningAppServer
@@ -194,8 +203,7 @@ export async function hydrateAgentNode({
         ...(Object.keys(env).length > 0 ? { env } : {}),
         agentFullAccess,
         codexReuseRunningAppServer,
-        cols: 80,
-        rows: 24,
+        ...geometry,
       })
 
       return {
@@ -230,6 +238,7 @@ export async function hydrateAgentNode({
         cwd: sanitizedAgent.executionDirectory,
         agent: sanitizedAgent,
         profileId: terminalProfileId,
+        geometry,
         errorMessage: translate('messages.agentResumeFailed', { message: toErrorMessage(error) }),
       })
     }
@@ -249,8 +258,7 @@ export async function hydrateAgentNode({
         ...(Object.keys(env).length > 0 ? { env } : {}),
         agentFullAccess,
         codexReuseRunningAppServer,
-        cols: 80,
-        rows: 24,
+        ...geometry,
       })
 
       return {
@@ -285,6 +293,7 @@ export async function hydrateAgentNode({
         cwd: sanitizedAgent.executionDirectory,
         agent: sanitizedAgent,
         profileId: terminalProfileId,
+        geometry,
         errorMessage: translate('messages.agentLaunchFailed', { message: toErrorMessage(error) }),
       })
     }
@@ -295,8 +304,7 @@ export async function hydrateAgentNode({
       canvasNodeId: node.id,
       cwd: sanitizedAgent.executionDirectory,
       profileId: terminalProfileId ?? undefined,
-      cols: 80,
-      rows: 24,
+      ...geometry,
     })
 
     return {
@@ -306,10 +314,6 @@ export async function hydrateAgentNode({
         sessionId: spawned.sessionId,
         profileId: spawned.profileId ?? terminalProfileId,
         runtimeKind: spawned.runtimeKind ?? node.data.runtimeKind,
-        status: hasActiveAgentStatus ? ('stopped' as const) : node.data.status,
-        endedAt: hasActiveAgentStatus
-          ? (node.data.endedAt ?? new Date().toISOString())
-          : node.data.endedAt,
         lastError: null,
         agent: sanitizedAgent,
       },
@@ -320,6 +324,7 @@ export async function hydrateAgentNode({
       cwd: sanitizedAgent.executionDirectory,
       agent: sanitizedAgent,
       profileId: terminalProfileId,
+      geometry,
       errorMessage: translate('messages.terminalLaunchFailed', { message: toErrorMessage(error) }),
     })
   }

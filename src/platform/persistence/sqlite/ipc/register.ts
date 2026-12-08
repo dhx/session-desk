@@ -6,6 +6,11 @@ import type { IpcRegistrationDisposable } from '../../../../app/main/ipc/types'
 import { registerHandledIpc } from '../../../../app/main/ipc/handle'
 import type { PersistenceStore } from '../PersistenceStore'
 import {
+  approveRawStateRoots,
+  assertApproveStateRoots,
+  type ApproveStateRoots,
+} from '../stateRootApproval'
+import {
   PayloadTooLargeError,
   normalizeReadAgentNodePlaceholderScrollbackPayload,
   normalizeReadNodeScrollbackPayload,
@@ -15,6 +20,7 @@ import {
   normalizeWriteWorkspaceStateRawPayload,
 } from './validate'
 import { createAppErrorDescriptor, toAppErrorDescriptor } from '../../../../shared/errors/appError'
+import { isTestGateEnabled } from '../../../../shared/runtime/testGate'
 
 async function delay(ms: number): Promise<void> {
   if (!Number.isFinite(ms) || ms <= 0) {
@@ -28,8 +34,14 @@ async function delay(ms: number): Promise<void> {
 
 export function registerPersistenceIpcHandlers(
   getStore: () => Promise<PersistenceStore>,
-  options: { maxRawBytes?: number } = {},
+  options: {
+    /** Approves the workspace roots of a written state before the write reaches the store (#427). */
+    approveStateRoots: ApproveStateRoots
+    maxRawBytes?: number
+  },
 ): IpcRegistrationDisposable {
+  assertApproveStateRoots(options?.approveStateRoots, 'registerPersistenceIpcHandlers')
+  const { approveStateRoots } = options
   registerHandledIpc(
     IPC_CHANNELS.persistenceReadWorkspaceStateRaw,
     async (): Promise<string | null> => {
@@ -43,45 +55,49 @@ export function registerPersistenceIpcHandlers(
     { defaultErrorCode: 'persistence.io_failed' },
   )
 
-  registerHandledIpc(
-    IPC_CHANNELS.persistenceWriteWorkspaceStateRaw,
-    async (_event, payload: unknown): Promise<PersistWriteResult> => {
-      let normalized: { raw: string }
+  // Test-only: this write approves the roots it carries, so a production renderer gets no handler.
+  if (isTestGateEnabled()) {
+    registerHandledIpc(
+      IPC_CHANNELS.persistenceWriteWorkspaceStateRaw,
+      async (_event, payload: unknown): Promise<PersistWriteResult> => {
+        let normalized: { raw: string }
 
-      try {
-        normalized = normalizeWriteWorkspaceStateRawPayload(payload, options)
-      } catch (error) {
-        return {
-          ok: false,
-          reason: error instanceof PayloadTooLargeError ? 'payload_too_large' : 'unknown',
-          error:
-            error instanceof PayloadTooLargeError
-              ? createAppErrorDescriptor('persistence.payload_too_large', {
-                  params: {
-                    bytes: error.bytes,
-                    maxBytes: error.maxBytes,
-                  },
-                  debugMessage: error.message,
-                })
-              : createAppErrorDescriptor('persistence.invalid_state', {
-                  debugMessage: toAppErrorDescriptor(error).debugMessage,
-                }),
+        try {
+          normalized = normalizeWriteWorkspaceStateRawPayload(payload, options)
+        } catch (error) {
+          return {
+            ok: false,
+            reason: error instanceof PayloadTooLargeError ? 'payload_too_large' : 'unknown',
+            error:
+              error instanceof PayloadTooLargeError
+                ? createAppErrorDescriptor('persistence.payload_too_large', {
+                    params: {
+                      bytes: error.bytes,
+                      maxBytes: error.maxBytes,
+                    },
+                    debugMessage: error.message,
+                  })
+                : createAppErrorDescriptor('persistence.invalid_state', {
+                    debugMessage: toAppErrorDescriptor(error).debugMessage,
+                  }),
+          }
         }
-      }
 
-      try {
-        const store = await getStore()
-        return persistWriteWireResult(await store.writeWorkspaceStateRaw(normalized.raw))
-      } catch (error) {
-        return {
-          ok: false,
-          reason: 'io',
-          error: toAppErrorDescriptor(error, 'persistence.io_failed'),
+        try {
+          const store = await getStore()
+          await approveRawStateRoots(approveStateRoots, normalized.raw)
+          return persistWriteWireResult(await store.writeWorkspaceStateRaw(normalized.raw))
+        } catch (error) {
+          return {
+            ok: false,
+            reason: 'io',
+            error: toAppErrorDescriptor(error, 'persistence.io_failed'),
+          }
         }
-      }
-    },
-    { defaultErrorCode: 'persistence.io_failed' },
-  )
+      },
+      { defaultErrorCode: 'persistence.io_failed' },
+    )
+  }
 
   registerHandledIpc(
     IPC_CHANNELS.persistenceReadAppState,

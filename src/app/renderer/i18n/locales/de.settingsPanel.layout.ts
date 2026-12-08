@@ -9,6 +9,7 @@ export const deSettingsPanelLayout = {
   },
   nav: {
     terminal: 'Terminal',
+    openIn: 'Öffnen in',
     general: 'Allgemein',
     appearance: 'Darstellung',
     canvasWindows: 'Canvas',
@@ -42,6 +43,7 @@ export const deSettingsPanelLayout = {
   },
   pageDescriptions: {
     terminal: 'Schriften, Shell-Profile und Bildschirmkalibrierung.',
+    openIn: 'Programme, die im Space-Menü unter „Öffnen in“ stehen.',
     general: 'Sprache, Updates und alltägliche Einstellungen.',
     appearance: 'Themes, Oberflächentext und Pixeleffekte.',
     notifications: 'Wähle, wie ein Agent angekündigt wird, der dich braucht.',

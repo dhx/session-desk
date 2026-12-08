@@ -1,14 +1,11 @@
-import type { Node } from '@xyflow/react'
 import type {
   AgentNodeData,
   Point,
   Size,
-  SpaceArchiveRecord,
   TaskPriority,
   TerminalNodeData,
   WorkspaceNodeKind,
   WorkspaceSpaceRect,
-  WorkspaceSpaceState,
 } from '../../types'
 import type {
   AgentSettings,
@@ -35,15 +32,15 @@ export interface WorkspaceCanvasProps {
   workspacePath: string
   environmentVariables?: Record<string, string>
   worktreesRoot: string
-  nodes: Node<TerminalNodeData>[]
-  spaces: WorkspaceSpaceState[]
+  /**
+   * The Space the shell's sidebar asked for: navigation intent, like the focus request below. The
+   * document itself reaches the canvas by subscription (S9 of #647), and the canvas writes the
+   * active Space, the minimap flag and the archive records through the commands bound to its own
+   * workspace.
+   */
   activeSpaceId: string | null
-  onActiveSpaceChange: (spaceId: string | null) => void
   onOpenSpaceContextMenu?: (spaceId: string, anchor: { x: number; y: number }) => void
   shortcutsEnabled?: boolean
-  onAppendSpaceArchiveRecord: (record: SpaceArchiveRecord) => void
-  isMinimapVisible: boolean
-  onMinimapVisibilityChange: (isVisible: boolean) => void
   agentSettings: AgentSettings
   /**
    * The app's settings as they are when it is called. Commands read through it when they run,
@@ -57,13 +54,35 @@ export interface WorkspaceCanvasProps {
    * re-check, so no command may be bound to the value of a render. Absent: none applies.
    */
   readTerminalDisplayCalibration?: () => TerminalClientDisplayCalibration | null
+  /**
+   * The shell's recovery of a window that could not start (#427). The terminal commands
+   * `retryPreparation` and `approveFolder` act through them, with the node id (and the folder the
+   * window names); a rejection reaches the window, which shows it. Stable: a canvas takes each once.
+   */
+  retryNodePreparation?: (nodeId: string) => Promise<void>
+  approveNodeFolder?: (nodeId: string, folder: string) => Promise<void>
   onChangePreserveWindowSizesOnArrange: (enabled: boolean) => void
   isFocusNodeTargetZoomPreviewing?: boolean
-  focusNodeId?: string | null
-  focusNodeInput?: boolean
-  focusSpaceId?: string | null
-  focusSequence?: number
+  /**
+   * What the user asked the camera to do, from the shell: a request is served once, however many
+   * times the canvas renders with it, and a new request is a new object (#821, D5). Absent: none.
+   */
+  focusRequest?: CanvasFocusRequest | null
 }
+
+/**
+ * A request to move the camera. `sequence` counts the shell's requests, so the same target asked
+ * for again is a new request. The shell's request type has these fields and a workspace id.
+ */
+export type CanvasFocusRequest =
+  | {
+      kind: 'node'
+      nodeId: string
+      sequence: number
+      /** Locating a node preserves input focus unless the caller explicitly requests it. */
+      focusInput?: boolean
+    }
+  | { kind: 'space'; spaceId: string; sequence: number }
 
 export interface WorkspaceCanvasInnerProps extends WorkspaceCanvasProps {
   terminalDisplayMetrics: TerminalPtyGeometryDisplayMetrics
@@ -118,12 +137,6 @@ export interface SelectionDraftState {
   startSpaceId: string | null
   phase: 'active' | 'settling'
 }
-
-/** What the marquee rectangle shows: the draft without its pointer and selection bookkeeping. */
-export type SelectionDraftUiState = Pick<
-  SelectionDraftState,
-  'startX' | 'startY' | 'currentX' | 'currentY' | 'phase'
->
 
 export interface SpaceTargetMountPickerState {
   nodeIds: readonly string[]
@@ -224,6 +237,17 @@ export interface SpaceWorktreeMismatchDropWarningState {
   agentCount: number
   terminalCount: number
   anchor: { x: number; y: number }
+}
+
+/** The drop that Continue applies after the warning: what the ownership finalizer was given. */
+export interface SpaceWorktreeMismatchPendingDrop {
+  draggedNodeIds: string[]
+  draggedNodePositionById: Map<string, { x: number; y: number }>
+  dragStartNodePositionById: Map<string, { x: number; y: number }>
+  dragStartAllNodePositionById?: Map<string, { x: number; y: number }>
+  dragStartSpaceRectById?: Map<string, WorkspaceSpaceRect>
+  dropFlowPoint: { x: number; y: number }
+  spaceRectOverrideById?: ReadonlyMap<string, WorkspaceSpaceRect> | null
 }
 
 export interface CreateNodeInput {

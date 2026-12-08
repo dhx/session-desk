@@ -18,9 +18,8 @@ import { SidebarAgentItems } from './SidebarAgentItems'
 import { createSpaceSortableId, sidebarSortableTransition } from './SidebarDnd'
 import { ProjectIcon } from './ProjectIcon'
 import { useAppStore } from '../store/useAppStore'
-import { useAgentsNeedingYou } from '../store/useAgentAttentionStore'
-import type { WorkspaceState } from '@contexts/workspace/presentation/renderer/types'
-import { buildSpaceMinimap, type SpaceMinimapModel } from '../utils/spaceMinimap'
+import { useSpaceMinimap } from '../hooks/useSidebarModel'
+import type { SpaceMinimapModel } from '../utils/spaceMinimap'
 import { SidebarSpaceMinimap } from './SidebarSpaceMinimap'
 import { useProjectWorktrees } from '@contexts/workspace/presentation/renderer/worktreeInfo/useProjectWorktrees'
 import {
@@ -33,7 +32,6 @@ export function getTreeChildGroups(tree: SidebarProjectTreeModel): SidebarSpaceG
 }
 
 type NavigationProps = {
-  onSelectProjectCanvas: (workspaceId: string) => void
   onSelectSpace: (workspaceId: string, spaceId: string) => void
   onOpenProjectContextMenu: (state: ProjectContextMenuState) => void
   onSelectAgentNode: (workspaceId: string, nodeId: string) => void
@@ -76,21 +74,18 @@ function SpaceMeta({
 }
 
 function SpaceGroup({
-  workspace,
   workspaceId,
   group,
   isActive,
   currentNodeId,
   isExpanded,
   branch,
-  onSelectProjectCanvas,
   onSelectSpace,
   onToggleSpaceGroup,
   onSelectAgentNode,
   onOpenProjectContextMenu,
   onRestoreSidebarItem,
 }: NavigationProps & {
-  workspace: WorkspaceState
   workspaceId: string
   group: SidebarSpaceGroupModel
   isActive: boolean
@@ -105,8 +100,8 @@ function SpaceGroup({
   const label = isRoot ? t('sidebar.rootCanvas') : group.name
   const hasAgents = group.agents.length > 0
   const isPinned = group.space?.pinned === true
-  const needsYou = useAgentsNeedingYou()
-  const minimap = group.space ? buildSpaceMinimap(workspace, group.space, needsYou) : null
+  // Read from the documents here: the Space card draws the windows, so it renders for them.
+  const minimap = useSpaceMinimap(workspaceId, group.space?.id ?? null)
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: isRoot ? `${workspaceId}:${group.id}` : createSpaceSortableId(workspaceId, group.id),
     disabled: isRoot,
@@ -165,11 +160,11 @@ function SpaceGroup({
             event.preventDefault()
             openMenu(event.clientX, event.clientY)
           }}
-          onClick={() =>
-            group.space
-              ? onSelectSpace(workspaceId, group.space.id)
-              : onSelectProjectCanvas(workspaceId)
-          }
+          onClick={() => {
+            if (group.space) {
+              onSelectSpace(workspaceId, group.space.id)
+            }
+          }}
         >
           {minimap ? null : isRoot ? <LayoutIcon size={18} /> : <FocusIcon size={18} />}
           <span className="workspace-space-item__name">{label}</span>
@@ -297,7 +292,6 @@ export function SidebarWorkspaceNavigation({
         {tree.spaceGroups.map(group => (
           <SpaceGroup
             key={group.id}
-            workspace={workspace}
             branch={
               group.space
                 ? resolveSpaceBranch(worktrees, workspace.path, group.space.directoryPath)

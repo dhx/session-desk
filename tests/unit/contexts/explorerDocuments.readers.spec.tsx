@@ -257,6 +257,39 @@ describe('the document opening', () => {
 
       expect(opened).toMatchObject({ id: 'doc-a' })
     })
+
+    // #821 item 5: A's window is still returned; revealing it is a camera move, and B has the camera.
+    it('does not move the camera for a window it opens after B is shown', async () => {
+      const rendered = renderOpening(
+        { a: { nodes: [documentNodeAt('doc-a', URI)] }, b: {} },
+        { fixedWorkspaceId: true },
+      )
+      const madeInA = rendered.view.result.current
+      rendered.showB()
+
+      await act(async () => {
+        await madeInA(request())
+      })
+
+      expect(rendered.reactFlow.setCenter).not.toHaveBeenCalled()
+      expect(rendered.reactFlow.setViewport).not.toHaveBeenCalled()
+    })
+
+    it('reveals the window while its own canvas is still shown', async () => {
+      const rendered = renderOpening(
+        { a: { nodes: [documentNodeAt('doc-a', URI)] } },
+        { fixedWorkspaceId: true },
+      )
+
+      await act(async () => {
+        await rendered.view.result.current(request())
+      })
+
+      expect(
+        vi.mocked(rendered.reactFlow.setCenter).mock.calls.length +
+          vi.mocked(rendered.reactFlow.setViewport).mock.calls.length,
+      ).toBe(1)
+    })
   })
 })
 
@@ -407,6 +440,31 @@ describe('the explorer', () => {
     })
   }
 
+  // S9 PR 5: the explorer's commands read the preview when they run, so a preview that appears or
+  // goes away renews none of them (and with them the canvas commands' explorer family).
+  it('keeps the identity of the preview commands across a change of the preview', async () => {
+    const { view } = renderExplorer({ a: { spaces: [spaceAt('space-a')] } })
+    openExplorerOf(view)
+    const before = view.result.current
+
+    await act(async () => {
+      view.result.current.previewFileInSpace('space-a', URI)
+    })
+    await vi.waitFor(() => expect(view.result.current.readUi().quickPreview).not.toBeNull())
+    const shown = view.result.current
+    act(() => {
+      shown.dismissQuickPreview()
+    })
+
+    expect(view.result.current.readUi().quickPreview).toBeNull()
+    for (const current of [shown, view.result.current]) {
+      expect(current.previewFileInSpace).toBe(before.previewFileInSpace)
+      expect(current.openFileInSpace).toBe(before.openFileInSpace)
+      expect(current.materializeQuickPreview).toBe(before.materializeQuickPreview)
+      expect(current.beginQuickPreviewDrag).toBe(before.beginQuickPreviewDrag)
+    }
+  })
+
   it('reads the mount of a Space that a store write changed in the same act', async () => {
     const { view } = renderExplorer({ a: { spaces: [spaceAt('space-a')] } })
     openExplorerOf(view)
@@ -417,7 +475,7 @@ describe('the explorer', () => {
     })
 
     await vi.waitFor(() =>
-      expect(view.result.current.quickPreview).toMatchObject({
+      expect(view.result.current.readUi().quickPreview).toMatchObject({
         spaceId: 'space-a',
         mountId: 'remote-mount',
       }),
@@ -431,30 +489,29 @@ describe('the explorer', () => {
     await act(async () => {
       view.result.current.previewFileInSpace('space-a', URI)
     })
-    await vi.waitFor(() => expect(view.result.current.quickPreview).not.toBeNull())
-    const free = view.result.current.quickPreview!.rect
+    await vi.waitFor(() => expect(view.result.current.readUi().quickPreview).not.toBeNull())
+    const at = view.result.current.readUi().quickPreview!.rect
 
     await act(async () => {
       setDocumentNodes(A, [
-        documentNodeAt('blocker', 'file:///repo/blocker.md', LOCAL, { x: free.x, y: free.y }),
+        documentNodeAt('blocker', 'file:///repo/blocker.md', LOCAL, { x: at.x, y: at.y }),
       ])
       view.result.current.previewFileInSpace('space-a', URI)
     })
 
-    await vi.waitFor(() => expect(view.result.current.quickPreview?.rect).not.toEqual(free))
+    await vi.waitFor(() => expect(view.result.current.readUi().quickPreview?.rect).not.toEqual(at))
   })
 
   // Drags the preview of `space-a` past the threshold, so that it is materialized, and returns the
   // nodes the drag session began with and the document the store then holds.
   async function dragPreview(rendered: ReturnType<typeof renderExplorer>, showB = false) {
-    const { view, nodeDragSession } = rendered
+    const { view, nodeDragSession, beginDragBaseline } = rendered
     openExplorerOf(view)
     await act(async () => {
       view.result.current.previewFileInSpace('space-a', URI)
     })
-    await vi.waitFor(() => expect(view.result.current.quickPreview).not.toBeNull())
-    nodeDragSession.dragBaselinePositionByIdRef.current = new Map()
-    nodeDragSession.dragBaselineSpaceRectByIdRef.current = new Map()
+    await vi.waitFor(() => expect(view.result.current.readUi().quickPreview).not.toBeNull())
+    beginDragBaseline()
     if (showB) {
       displayBWhileRenderingA(rendered)
     }
@@ -509,7 +566,7 @@ describe('the explorer', () => {
       })
 
       await vi.waitFor(() =>
-        expect(rendered.view.result.current.quickPreview).toMatchObject({
+        expect(rendered.view.result.current.readUi().quickPreview).toMatchObject({
           spaceId: 'space-a',
           mountId: 'remote-mount',
         }),
@@ -540,7 +597,7 @@ describe('the explorer', () => {
       })
 
       await vi.waitFor(() =>
-        expect(rendered.view.result.current.quickPreview).toMatchObject({
+        expect(rendered.view.result.current.readUi().quickPreview).toMatchObject({
           spaceId: 'space-b',
           mountId: 'remote-mount',
         }),
@@ -784,7 +841,7 @@ describe('the materialization after a switch during its awaits', () => {
     await act(async () => {
       view.result.current.previewFileInSpace('space-a', URI)
     })
-    await vi.waitFor(() => expect(view.result.current.quickPreview).not.toBeNull())
+    await vi.waitFor(() => expect(view.result.current.readUi().quickPreview).not.toBeNull())
     mocks.binding.mockReturnValue(new Promise(resolve => (finish = resolve)))
 
     await act(async () => {
@@ -821,16 +878,15 @@ async function dragOpenPreview(
   rendered: ReturnType<typeof renderExplorer>,
   beforeDrag?: () => void,
 ) {
-  const { view, nodeDragSession, finalizeDraggedNodeDrop } = rendered
+  const { view, nodeDragSession, finalizeDraggedNodeDrop, beginDragBaseline } = rendered
   act(() => {
     view.result.current.openSpaceExplorer('space-a')
   })
   await act(async () => {
     view.result.current.previewFileInSpace('space-a', URI)
   })
-  await vi.waitFor(() => expect(view.result.current.quickPreview).not.toBeNull())
-  nodeDragSession.dragBaselinePositionByIdRef.current = new Map()
-  nodeDragSession.dragBaselineSpaceRectByIdRef.current = new Map()
+  await vi.waitFor(() => expect(view.result.current.readUi().quickPreview).not.toBeNull())
+  beginDragBaseline()
   beforeDrag?.()
   await act(async () => {
     view.result.current.beginQuickPreviewDrag({
@@ -927,17 +983,17 @@ describe('more reads in a render of workspace A while workspace B is displayed',
     await act(async () => {
       view.result.current.previewFileInSpace('space-a', URI)
     })
-    await vi.waitFor(() => expect(view.result.current.quickPreview).not.toBeNull())
-    const free = view.result.current.quickPreview!.rect
+    await vi.waitFor(() => expect(view.result.current.readUi().quickPreview).not.toBeNull())
+    const at = view.result.current.readUi().quickPreview!.rect
     act(() => {
       setDocumentNodes(A, [
-        documentNodeAt('blocker', 'file:///repo/blocker.md', LOCAL, { x: free.x, y: free.y }),
+        documentNodeAt('blocker', 'file:///repo/blocker.md', LOCAL, { x: at.x, y: at.y }),
       ])
     })
     displayBWhileRenderingA(rendered)
     await act(async () => {
       view.result.current.previewFileInSpace('space-a', URI)
     })
-    await vi.waitFor(() => expect(view.result.current.quickPreview?.rect).not.toEqual(free))
+    await vi.waitFor(() => expect(view.result.current.readUi().quickPreview?.rect).not.toEqual(at))
   })
 })

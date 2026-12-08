@@ -1,19 +1,22 @@
 import { killUnownedNodeRuntime } from '../../../utils/managedClaudeLifecycle'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { useReactFlow, type Edge, type Node } from '@xyflow/react'
+import { useCallback, useRef } from 'react'
+import type { Node } from '@xyflow/react'
 import type { NodeLabelColorOverride } from '@shared/types/labelColor'
 import type { NodeFrame, Point, Size, TerminalNodeData } from '../../../types'
 import { useScrollbackStore } from '../../../store/useScrollbackStore'
 import { useWebsiteWindowStore } from '../../../store/useWebsiteWindowStore'
 import { findNearestFreePosition } from '../../../utils/collision'
 import { cleanupNodeRuntimeArtifacts } from '../../../utils/nodeRuntimeCleanup'
-import { focusNodeInViewport } from '../helpers'
-import { syncWorkspaceCanvasTestState } from '../testHarness'
 import {
   resolveAgentNodeMinSize,
   resolveCanonicalNodeMinSize,
 } from '../../../utils/workspaceNodeSizing'
-import { useCanvasDocumentCommands, useReadCanvasDocument } from '../../../store/canvasStoreContext'
+import {
+  useCanvasDocumentCommands,
+  useCanvasUiCommands,
+  useReadCanvasDocument,
+  useReadCanvasInteraction,
+} from '../../../store/canvasStoreContext'
 import { isActiveWorkspace } from '../../../store/workspaceDocumentCommands'
 import { useCanvasNodeWriter } from './useCanvasNodeWriter'
 import { removeNodeWithRelations } from './useNodesStore.closeNode'
@@ -35,87 +38,36 @@ import { getPluginManifest } from '@contexts/plugins/presentation/renderer/usePl
 export function useWorkspaceCanvasNodesStore({
   workspaceId,
   workspacePath,
-  nodes,
   onShowMessage,
-  onNodeCreated,
   standardWindowSizeBucket,
   browserDefaultMode,
   readAgentSettings,
 }: UseWorkspaceCanvasNodesStoreParams): UseWorkspaceCanvasNodesStoreResult {
-  const reactFlow = useReactFlow<Node<TerminalNodeData>, Edge>()
   // What this store reads to act on a node, and its creators to place a new one, is the committed
   // document as it is when the call runs, for the workspace of this render. It writes through the
   // canvas's node writer, which it takes from context and does not return (S7, Decision 8):
   // every consumer takes the writer from context itself.
   const readDocument = useReadCanvasDocument()
+  const readInteraction = useReadCanvasInteraction()
   const { requestPersistFlush } = useCanvasDocumentCommands()
   const { updateNodes, updateCanvasDocument } = useCanvasNodeWriter()
   const agentLaunchTokenByNodeIdRef = useRef<Map<string, number>>(new Map())
-  const pendingScrollbackByNodeRef = useRef<Map<string, string>>(new Map())
-  const isNodeDraggingRef = useRef(false)
-  const [fallbackCreatedNodeId, setFallbackCreatedNodeId] = useState<string | null>(null)
-  const createdNodeViewportSettleTimerRef = useRef<number | null>(null)
+  const pendingScrollbacksRef = useRef<Map<string, string>>(new Map())
+  const { setPendingNodeFocus } = useCanvasUiCommands()
 
-  const fallbackOnNodeCreated = useCallback((nodeId: string) => {
-    const normalizedNodeId = nodeId.trim()
-    if (normalizedNodeId.length === 0) {
-      return
-    }
-
-    setFallbackCreatedNodeId(normalizedNodeId)
-  }, [])
-
-  useEffect(() => {
-    if (onNodeCreated) {
-      return
-    }
-
-    // React Flow cannot accept viewport updates until its pan/zoom instance exists.
-    // Keep the creation intent pending so initialization can retry the focus.
-    if (!fallbackCreatedNodeId || !reactFlow.viewportInitialized) {
-      return
-    }
-
-    const targetNode =
-      readDocument().nodes.find(node => node.id === fallbackCreatedNodeId) ??
-      reactFlow.getNode?.(fallbackCreatedNodeId) ??
-      null
-
-    if (!targetNode) {
-      return
-    }
-
-    const viewport = reactFlow.getViewport?.() ?? null
-    const zoom = viewport && Number.isFinite(viewport.zoom) && viewport.zoom > 0 ? viewport.zoom : 1
-
-    focusNodeInViewport(reactFlow, targetNode, {
-      duration: 180,
-      zoom,
-      fitNodeInViewport: false,
-    })
-
-    if (createdNodeViewportSettleTimerRef.current !== null) {
-      window.clearTimeout(createdNodeViewportSettleTimerRef.current)
-    }
-
-    createdNodeViewportSettleTimerRef.current = window.setTimeout(() => {
-      createdNodeViewportSettleTimerRef.current = null
-      setFallbackCreatedNodeId(current => (current === fallbackCreatedNodeId ? null : current))
-    }, 0)
-
-    return () => {
-      if (createdNodeViewportSettleTimerRef.current !== null) {
-        window.clearTimeout(createdNodeViewportSettleTimerRef.current)
-        createdNodeViewportSettleTimerRef.current = null
+  // A creator asks for its window to be focused; `CanvasEffects` does it once the canvas can take
+  // the camera. The request waits in the canvas store of this workspace, so it never fires after the
+  // user left the workspace and came back.
+  const requestNodeFocus = useCallback(
+    (nodeId: string) => {
+      const normalizedNodeId = nodeId.trim()
+      if (normalizedNodeId.length > 0) {
+        setPendingNodeFocus(normalizedNodeId)
       }
-    }
-  }, [fallbackCreatedNodeId, nodes, onNodeCreated, reactFlow, readDocument])
+    },
+    [setPendingNodeFocus],
+  )
 
-  useLayoutEffect(() => {
-    if (window.opencoveApi?.meta?.isTest === true) {
-      syncWorkspaceCanvasTestState(nodes)
-    }
-  }, [nodes])
   const { updateTerminalTitle, clearTerminalAgentOverlay } = useTerminalAgentOverlayMutations()
   const bumpAgentLaunchToken = useCallback((nodeId: string): number => {
     const next = (agentLaunchTokenByNodeIdRef.current.get(nodeId) ?? 0) + 1
@@ -251,7 +203,7 @@ export function useWorkspaceCanvasNodesStore({
 
   const applyPendingScrollbacks = useCallback(
     (targetNodes: Node<TerminalNodeData>[]) => {
-      const pendingScrollbacks = pendingScrollbackByNodeRef.current
+      const pendingScrollbacks = pendingScrollbacksRef.current
       if (pendingScrollbacks.size === 0) {
         return targetNodes
       }
@@ -282,15 +234,15 @@ export function useWorkspaceCanvasNodesStore({
       // The drag flag and the pending map belong to the canvas that is shown: its change path
       // applies them. A publish of a workspace that is no longer shown (a terminal of A, after the
       // switch to B) has no drag of its own to wait for, and B's flush would drop it.
-      if (isNodeDraggingRef.current && isActiveWorkspace(workspaceId)) {
-        pendingScrollbackByNodeRef.current.set(nodeId, scrollback)
+      if (readInteraction().nodeDrag.isDragging && isActiveWorkspace(workspaceId)) {
+        pendingScrollbacksRef.current.set(nodeId, scrollback)
         return
       }
 
       setNodeScrollback(nodeId, scrollback)
       persistNodeScrollback(node, scrollback)
     },
-    [readDocument, setNodeScrollback, workspaceId],
+    [readDocument, readInteraction, setNodeScrollback, workspaceId],
   )
 
   const renameTerminalTitle = useCallback(
@@ -396,15 +348,13 @@ export function useWorkspaceCanvasNodesStore({
     workspaceId,
     workspacePath,
     onShowMessage,
-    onNodeCreated: onNodeCreated ?? fallbackOnNodeCreated,
+    onNodeCreated: requestNodeFocus,
     standardWindowSizeBucket,
     browserDefaultMode,
     readAgentSettings,
   })
 
   return {
-    pendingScrollbackByNodeRef,
-    isNodeDraggingRef,
     bumpAgentLaunchToken,
     clearAgentLaunchToken,
     isAgentLaunchTokenCurrent,

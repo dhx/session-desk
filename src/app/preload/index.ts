@@ -1,3 +1,4 @@
+import type { ApprovePathResult } from '../../shared/contracts/dto'
 import type { OpenCoveApi } from './api'
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { IPC_CHANNELS } from '../../shared/contracts/ipc'
@@ -40,12 +41,14 @@ import type {
   ConfigureAppUpdatesInput,
   GetCurrentReleaseNotesInput,
   ReleaseNotesCurrentResult,
+  ListWorkspacePathOpenersInput,
   ListWorkspacePathOpenersResult,
   OpenWorkspacePathInput,
   PersistWriteResult,
   ReadAppStateResult,
   ReadCanvasImageInput,
   ReadCanvasImageResult,
+  ReadOpenTargetsResult,
   WindowDisplayInfo,
   ReadAgentNodePlaceholderScrollbackInput,
   ReadNodeScrollbackInput,
@@ -75,6 +78,8 @@ import type {
   TerminalSessionStateEvent,
   WorkspaceDirectory,
   WriteCanvasImageInput,
+  WriteOpenTargetsInput,
+  WriteOpenTargetsResult,
   WriteAppStateInput,
   WriteAgentNodePlaceholderScrollbackInput,
   WriteNodeScrollbackInput,
@@ -113,6 +118,7 @@ import { invokeIpc } from './ipcInvoke'
 import { resolveDroppedFile } from './filesystemDrop'
 import { onApplicationShortcut } from './applicationShortcutApi'
 import { createIssueReportPreloadApi } from './issueReportApi'
+import { isTestGateEnabled } from '../../shared/runtime/testGate'
 import { resolveOpenCoveMeta } from './opencoveMeta'
 import { createPerformanceDiagnosticsPreloadApi } from './performanceDiagnosticsApi'
 import { createWebsiteWindowPreloadApi } from './websiteWindowApi'
@@ -165,6 +171,8 @@ const opencoveApi: OpenCoveApi = {
       invokeIpc(IPC_CHANNELS.clipboardWriteText, { text }),
   },
   filesystem: {
+    approvePath: (payload: StatInput): Promise<ApprovePathResult> =>
+      invokeIpc(IPC_CHANNELS.filesystemApprovePath, payload),
     getPathForFile: (file: File): string => webUtils.getPathForFile(file),
     resolveDroppedFile,
     createDirectory: (payload: CreateDirectoryInput): Promise<void> =>
@@ -191,8 +199,15 @@ const opencoveApi: OpenCoveApi = {
   persistence: {
     readWorkspaceStateRaw: (): Promise<string | null> =>
       invokeIpc(IPC_CHANNELS.persistenceReadWorkspaceStateRaw),
-    writeWorkspaceStateRaw: (payload: WriteWorkspaceStateRawInput): Promise<PersistWriteResult> =>
-      invokeIpc(IPC_CHANNELS.persistenceWriteWorkspaceStateRaw, payload),
+    // Test-only (#889): Main registers the handler under the same gate. Not part of `OpenCoveApi`.
+    ...(isTestGateEnabled()
+      ? {
+          writeWorkspaceStateRaw: (
+            payload: WriteWorkspaceStateRawInput,
+          ): Promise<PersistWriteResult> =>
+            invokeIpc(IPC_CHANNELS.persistenceWriteWorkspaceStateRaw, payload),
+        }
+      : {}),
     readAppState: (): Promise<ReadAppStateResult> =>
       invokeIpc(IPC_CHANNELS.persistenceReadAppState),
     writeAppState: (payload: WriteAppStateInput): Promise<PersistWriteResult> =>
@@ -234,10 +249,18 @@ const opencoveApi: OpenCoveApi = {
       invokeIpc(IPC_CHANNELS.workspaceEnsureDirectory, payload),
     copyPath: (payload: CopyWorkspacePathInput): Promise<void> =>
       invokeIpc(IPC_CHANNELS.workspaceCopyPath, payload),
-    listPathOpeners: (): Promise<ListWorkspacePathOpenersResult> =>
-      invokeIpc(IPC_CHANNELS.workspaceListPathOpeners),
+    listPathOpeners: (
+      payload?: ListWorkspacePathOpenersInput,
+    ): Promise<ListWorkspacePathOpenersResult> =>
+      payload === undefined
+        ? invokeIpc(IPC_CHANNELS.workspaceListPathOpeners)
+        : invokeIpc(IPC_CHANNELS.workspaceListPathOpeners, payload),
     openPath: (payload: OpenWorkspacePathInput): Promise<void> =>
       invokeIpc(IPC_CHANNELS.workspaceOpenPath, payload),
+    readOpenTargets: (): Promise<ReadOpenTargetsResult> =>
+      invokeIpc(IPC_CHANNELS.workspaceReadOpenTargets),
+    writeOpenTargets: (payload: WriteOpenTargetsInput): Promise<WriteOpenTargetsResult> =>
+      invokeIpc(IPC_CHANNELS.workspaceWriteOpenTargets, payload),
     writeCanvasImage: (payload: WriteCanvasImageInput): Promise<void> =>
       invokeIpc(IPC_CHANNELS.workspaceWriteCanvasImage, payload),
     readCanvasImage: (payload: ReadCanvasImageInput): Promise<ReadCanvasImageResult | null> =>

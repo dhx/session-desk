@@ -4,12 +4,13 @@ import type { AgentSettings } from '@contexts/settings/domain/agentSettings'
 import type { TerminalClientDisplayCalibration } from '@contexts/settings/domain/terminalDisplayCalibration'
 import { WorkspaceCanvas } from '@contexts/workspace/presentation/renderer/components/WorkspaceCanvas'
 import type { WorkspaceCanvasMessageTone } from '@contexts/workspace/presentation/renderer/components/workspaceCanvas/types'
-import type {
-  SpaceArchiveRecord,
-  WorkspaceState,
-} from '@contexts/workspace/presentation/renderer/types'
 import type { FocusRequest, ProjectContextMenuState } from '../types'
 import { useAppStore } from '../store/useAppStore'
+import { useActiveWorkspaceTarget, type ActiveWorkspaceTarget } from '../store/appStoreSelectors'
+import {
+  approveTerminalFolder,
+  retryTerminalPreparation,
+} from '../hooks/terminalPreparationRecovery'
 import { readAppliedTerminalDisplayCalibration } from '../hooks/useTerminalDisplayAlignmentLifecycle'
 import { WorkspaceEmptyState } from './WorkspaceEmptyState'
 
@@ -33,13 +34,10 @@ function WorkspaceMainComponent({
   shortcutsEnabled,
   onAddWorkspace,
   onShowMessage,
-  onAppendSpaceArchiveRecord,
-  onMinimapVisibilityChange,
   onChangePreserveWindowSizesOnArrange,
-  onActiveSpaceChange,
   onOpenProjectContextMenu,
 }: {
-  activeWorkspace: WorkspaceState | null
+  activeWorkspace: ActiveWorkspaceTarget | null
   agentSettings: AgentSettings
   terminalDisplayCalibration: TerminalClientDisplayCalibration | null
   focusRequest: FocusRequest | null
@@ -48,10 +46,7 @@ function WorkspaceMainComponent({
   shortcutsEnabled: boolean
   onAddWorkspace: () => void
   onShowMessage: (message: string, tone?: WorkspaceCanvasMessageTone) => void
-  onAppendSpaceArchiveRecord: (record: SpaceArchiveRecord) => void
-  onMinimapVisibilityChange: (isVisible: boolean) => void
   onChangePreserveWindowSizesOnArrange: (enabled: boolean) => void
-  onActiveSpaceChange: (spaceId: string | null) => void
   onOpenProjectContextMenu: (state: ProjectContextMenuState) => void
 }): React.JSX.Element {
   const surfaceRef = useRef<HTMLElement>(null)
@@ -91,13 +86,10 @@ function WorkspaceMainComponent({
     )
   }
 
+  // The shell's own request object: its identity changes with a new request, so the canvas serves
+  // each request once.
   const activeFocusRequest =
     focusRequest && focusRequest.workspaceId === activeWorkspace.id ? focusRequest : null
-  const focusNodeId = activeFocusRequest?.kind === 'node' ? activeFocusRequest.nodeId : null
-  const focusNodeInput =
-    activeFocusRequest?.kind === 'node' ? activeFocusRequest.focusInput : undefined
-  const focusSpaceId = activeFocusRequest?.kind === 'space' ? activeFocusRequest.spaceId : null
-  const focusSequence = activeFocusRequest?.sequence ?? 0
 
   return (
     <main {...surfaceProps}>
@@ -107,28 +99,32 @@ function WorkspaceMainComponent({
         workspacePath={activeWorkspace.path}
         environmentVariables={activeWorkspace.environmentVariables}
         worktreesRoot={activeWorkspace.worktreesRoot}
-        nodes={activeWorkspace.nodes}
-        onAppendSpaceArchiveRecord={onAppendSpaceArchiveRecord}
-        isMinimapVisible={activeWorkspace.isMinimapVisible}
-        onMinimapVisibilityChange={onMinimapVisibilityChange}
         onChangePreserveWindowSizesOnArrange={onChangePreserveWindowSizesOnArrange}
-        spaces={activeWorkspace.spaces}
         activeSpaceId={activeWorkspace.activeSpaceId}
-        onActiveSpaceChange={onActiveSpaceChange}
         onOpenSpaceContextMenu={handleOpenSpaceContextMenu}
         shortcutsEnabled={shortcutsEnabled}
         agentSettings={agentSettings}
         readAgentSettings={readAgentSettings}
         terminalDisplayCalibration={terminalDisplayCalibration}
         readTerminalDisplayCalibration={readTerminalDisplayCalibration}
+        retryNodePreparation={retryTerminalPreparation}
+        approveNodeFolder={approveTerminalFolder}
         isFocusNodeTargetZoomPreviewing={isFocusNodeTargetZoomPreviewing}
-        focusNodeId={focusNodeId}
-        focusNodeInput={focusNodeInput}
-        focusSpaceId={focusSpaceId}
-        focusSequence={focusSequence}
+        focusRequest={activeFocusRequest}
       />
     </main>
   )
 }
 
 export const WorkspaceMain = React.memo(WorkspaceMainComponent)
+
+/**
+ * Selects the shown workspace's configuration itself, so the shell does not hold a workspace's
+ * document: a canvas write reaches neither the shell nor this component.
+ */
+export function ConnectedWorkspaceMain(
+  props: Omit<React.ComponentProps<typeof WorkspaceMain>, 'activeWorkspace'>,
+): React.JSX.Element {
+  const activeWorkspace = useActiveWorkspaceTarget()
+  return <WorkspaceMain {...props} activeWorkspace={activeWorkspace} />
+}

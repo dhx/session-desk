@@ -118,6 +118,10 @@ export function useWorkspaceCanvasAgentNodeLifecycle({
           space: owningSpace,
           commitSpaceRepair: recipe => documentCommands.updateSpaces(recipe, { flush: true }),
         })
+        if (!resolvedMountContext.withinMount) {
+          setAgentNodeFailure(nodeId, t('messages.spaceOutsideWorkerMount'))
+          return undefined
+        }
         return resolvedMountContext.mountId
       } catch (error) {
         setAgentNodeFailure(
@@ -457,9 +461,7 @@ export function useWorkspaceCanvasAgentNodeLifecycle({
 
   const switchAgentNodeSession = useAgentNodeSessionSwitch({ relaunchAgentNode })
 
-  const { listAgentSessionsForNode, stopAgentNode } = useAgentNodeSessionControls({
-    bumpAgentLaunchToken,
-  })
+  const { listAgentSessionsForNode } = useAgentNodeSessionControls()
 
   return {
     buildAgentNodeTitle,
@@ -467,6 +469,5 @@ export function useWorkspaceCanvasAgentNodeLifecycle({
     reloadAgentNode,
     listAgentSessionsForNode,
     switchAgentNodeSession,
-    stopAgentNode,
   }
 }

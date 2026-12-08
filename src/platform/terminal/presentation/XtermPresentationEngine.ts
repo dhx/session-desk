@@ -1,6 +1,12 @@
 import { SerializeAddon } from '@xterm/addon-serialize'
 import { Terminal } from '@xterm/xterm'
 import { serializeTerminalState } from './serializeTerminalState'
+import type { TerminalWindowsPty } from '../../../shared/contracts/dto'
+import {
+  activateTerminalParserAddons,
+  createTerminalParserOptions,
+  syncTerminalWindowsPty,
+} from '../../../shared/terminal/xtermParser'
 import type {
   TerminalPresentationBufferKind,
   TerminalPresentationEngine,
@@ -13,13 +19,14 @@ export class XtermPresentationEngine implements TerminalPresentationEngine {
   private readonly serializeAddon: SerializeAddon
 
   public constructor(options: TerminalPresentationEngineOptions) {
+    // The parser options are upstream's one definition, shared with the renderer's terminal.
     this.terminal = new Terminal({
-      allowProposedApi: true,
-      convertEol: true,
+      ...createTerminalParserOptions({ windowsPty: options.windowsPty }),
       cols: options.cols,
       rows: options.rows,
       scrollback: options.scrollback,
     })
+    activateTerminalParserAddons(this.terminal)
     this.serializeAddon = new SerializeAddon()
     this.terminal.loadAddon(this.serializeAddon)
   }
@@ -57,6 +64,10 @@ export class XtermPresentationEngine implements TerminalPresentationEngine {
 
   public onTitleChange(listener: (title: string) => void): void {
     this.terminal.onTitleChange(listener)
+  }
+
+  public setWindowsPty(windowsPty: TerminalWindowsPty | null): void {
+    syncTerminalWindowsPty(this.terminal, windowsPty)
   }
 
   public dispose(): void {

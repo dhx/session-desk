@@ -10,20 +10,53 @@ The renderer reads a complete soft-wrapped logical line through the public xterm
 UTF-16 string offsets are mapped to cell columns using each cell's text and width; xterm link
 ranges are one-based and inclusive. Every physical row of a link resolves to the same target.
 Scanning is bounded to 200 rows and 20,000 characters. An incomplete over-budget candidate is
-not offered as a truncated link. Hard newlines are boundaries: indentation or trailing slashes
-alone are not sufficient evidence to concatenate independent output.
+not offered as a truncated link. Hard newlines are boundaries except for file candidates whose
+upper row fills the right edge (at most one empty cell, measured with real Claude Code / Codex
+TUIs at 60/90/120 columns). Those candidates may span a chain of hard-broken rows, omitting
+continuation indentation. Their range covers both halves and their snapshot fingerprints every
+participating row, including indentation and hard/soft-wrap state. URLs never use this exception.
+Indentation or trailing slashes alone are not sufficient evidence to concatenate output.
+
+A cross-row file candidate is speculative until filesystem stat verifies the joined path on
+activation. Only `not_found` falls back to the originally detected fragment on the clicked
+logical line, with that fragment's original editor selection and consent behavior. Other failures
+(including `not_approved`, `outside_mount`, `forbidden`, and `unavailable`) retain the joined
+identity and existing error/consent flow. This preserves the filesystem boundary as authority;
+detection itself performs no IO.
+A hard-wrap chain that exceeds the scan budget is not joined; its rows keep the links they have
+without joining.
+
+Full-width/CJK punctuation and ideographic space (U+3000) delimit automatically detected paths
+and URLs, while CJK letters remain valid path characters (`docs/设计说明.md`, `报告/第一版.md:3`).
+As with ASCII bracket boundaries, a filename containing full-width brackets such as
+`报告（终版）.pdf` is cut at those boundaries rather than detected as a complete filename.
 
 URL and file detectors produce candidates without IO. Complete quoted/compiler paths take
 precedence over overlapping partial paths. Raw filesystem percent characters are preserved;
 only file URIs undergo URI decoding. Detected links and native OSC 8 links use the same action
 owner, and OSC 8 hover shows the target address rather than trusting its visible label.
+OpenCove declines HTTP(S) OSC 8 URIs containing the shared CJK boundary punctuation: the
+[OSC 8 encoding rule](https://gist.github.com/egmontkob/eb114294efbcd5adb1944c9f3cb5feda#encodings)
+requires ASCII/URI-encoded destinations, while prose autolinkers can swallow that punctuation and
+the following sentence. Without an attached OSC attribute, text detection owns the visible text;
+an unclosed-link replacement passes through to end the previous destination but remains inert.
 
 ## Source context and resolution
 
-The terminal's worker binding determines endpoint and mount. The current visual Space never
-changes the identity of a path emitted by another runtime. Files are verified through the
-existing filesystem Control Surface, preserving approved-root and mount-root checks. A missing
-remote transport cannot fall back to the local filesystem.
+A link's identity is its source endpoint and path; the terminal's mount is a route. The current
+visual Space never changes that identity. Files within the source mount use the mounted
+filesystem Control Surface. A local endpoint path outside that mount falls back to the local
+unscoped filesystem and its approved-root checks; its resolved target has no mount. Remote
+sources never fall back to the local filesystem, including mount-scope and transport failures.
+
+Unresolved links distinguish outside the Worker mount (`outside_mount`), missing approval
+(`not_approved`), missing entries (`not_found`), OS permissions (`forbidden`) and unavailable
+transport. Desktop local links requiring approval offer an Open action with an ellipsis.
+The action, or a direct modifier-click, requests a main-owned native confirmation showing the
+absolute path. A file can be approved alone (siblings remain unapproved) or with its containing
+folder; a directory can be approved itself. Cancellation closes the card and restores terminal
+focus. Approval re-resolves the link before opening. Renderer requests alone cannot grant access;
+Web and remote sources have no local consent action.
 
 OSC 7 directory observations are scoped to normal-buffer markers and the source host/platform.
 They are runtime observations of the displayed stream, not durable cwd facts. Historical rows
@@ -92,9 +125,13 @@ or for a loopback URL of a remote worker, shows the link menu at the click.
 
 ## Workspace destinations
 
-Files open through the same document materialization path as Space Explorer. A matching
-source mount is required even when the terminal has moved between Spaces. Existing documents
-are reused within the matching scope. On Electron, verified local directories open in the system
+Files open through the same document materialization path as Space Explorer. Mounted targets
+require a matching source mount even when the terminal has moved between Spaces. Local unmounted
+targets, including fallback from a source mount, open in the source's containing Space or at
+workspace root if there is none. Their document nodes carry an explicit
+`{ endpointId: 'local', mountId: null }` binding that survives persistence and never inherits the
+Space's mount. Reuse requires the same URI, destination Space and resolved mount. Pending
+navigation checks the source terminal's own binding, independently of the target's route. On Electron, verified local directories open in the system
 file manager through the existing approved-path boundary; they do not require a matching Space.
 This requires a confirmed local Home Worker, because its `local` endpoint name alone does not
 prove that files are on the viewing Desktop.

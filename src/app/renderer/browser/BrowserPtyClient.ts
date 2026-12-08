@@ -22,6 +22,7 @@ import type {
   TerminalSessionStateEvent,
   WriteTerminalInput,
 } from '@shared/contracts/dto'
+import { normalizeWindowsPty } from '@shared/terminal/windowsPtyMeta'
 import { invokeBrowserControlSurface } from './browserControlSurface'
 import { BrowserPtyGeometryAckCoordinator } from './BrowserPtyGeometryAckCoordinator'
 import { BrowserPtyClientMetadataWatcher } from './BrowserPtyClientMetadataWatcher'
@@ -307,6 +308,7 @@ export class BrowserPtyClient {
         type: 'write',
         sessionId: payload.sessionId,
         data: payload.data,
+        ...(payload.encoding === 'binary' ? { encoding: payload.encoding } : {}),
       })
     ) {
       throw new Error('PTY stream socket changed before write')
@@ -443,11 +445,12 @@ export class BrowserPtyClient {
   public async presentationSnapshot(
     payload: PresentationSnapshotTerminalInput,
   ): Promise<PresentationSnapshotTerminalResult> {
-    const snapshot = await invokeBrowserControlSurface<PresentationSnapshotTerminalResult>({
+    const reported = await invokeBrowserControlSurface<PresentationSnapshotTerminalResult>({
       kind: 'query',
       id: 'session.presentationSnapshot',
       payload,
     })
+    const snapshot = normalizeReportedSnapshot(reported)
 
     const existing = this.attachedSessions.get(payload.sessionId)
     if (existing) {
@@ -515,4 +518,16 @@ export class BrowserPtyClient {
   public onForeground(listener: (event: TerminalForegroundEvent) => void): UnsubscribeFn {
     return subscribeBrowserPtyEvent(this.foregroundListeners, listener)
   }
+}
+
+/** A real snapshot gets its windowsPty normalized (unknown when absent or malformed); anything else is returned as it came. */
+function normalizeReportedSnapshot(
+  reported: PresentationSnapshotTerminalResult,
+): PresentationSnapshotTerminalResult {
+  if (!reported || typeof reported !== 'object') {
+    return reported
+  }
+  const { windowsPty: reportedWindowsPty, ...rest } = reported
+  const windowsPty = normalizeWindowsPty(reportedWindowsPty)
+  return { ...rest, ...(windowsPty !== undefined ? { windowsPty } : {}) }
 }

@@ -10,15 +10,18 @@ import {
 } from './useSpaceExplorer.guards'
 // prettier-ignore
 import { readImageNaturalDimensions, resolveCanvasImageMimeType, resolveFileNameFromFileUri, resolveSpaceExplorerPreviewDisplay } from './useSpaceExplorer.helpers'
-import { useReadCanvasDocument, useCanvasDocumentCommands } from '../../../store/canvasStoreContext'
-import type { SpaceExplorerClipboardItem } from '../view/WorkspaceSpaceExplorerOverlay.operations'
+import {
+  useCanvasDocumentCommands,
+  useCanvasUiCommands,
+  useReadCanvasDocument,
+  useReadCanvasUi,
+} from '../../../store/canvasStoreContext'
 import { resolveFlowRectPlacement, type ExplorerPlacementPx } from './useSpaceExplorer.placement'
 import type {
   WorkspaceCanvasSpaceExplorerArgs,
   WorkspaceCanvasSpaceExplorerResult,
 } from './useSpaceExplorer.types'
 import { useWorkspaceCanvasSpaceExplorerQuickPreviewActions } from './useSpaceExplorer.quickPreviewActions'
-import { useWorkspaceCanvasSpaceExplorerQuickPreviewDismiss } from './useSpaceExplorer.quickPreviewDismiss'
 import { resolveFilesystemApiForMount } from '../../../utils/mountAwareFilesystemApi'
 import { useCanvasNodeWriter } from './useCanvasNodeWriter'
 import { useWorkspaceDocumentOpening } from './useWorkspaceDocumentOpening'
@@ -26,7 +29,6 @@ import { useWorkspaceDocumentOpening } from './useWorkspaceDocumentOpening'
 export function useWorkspaceCanvasSpaceExplorer({
   workspaceId,
   canvasRef,
-  spaces,
   reactFlow,
   nodeDragSession,
   finalizeDraggedNodeDrop,
@@ -44,11 +46,11 @@ export function useWorkspaceCanvasSpaceExplorer({
     reactFlow,
     createDocumentNode,
   })
-  const [openExplorerSpaceId, setOpenExplorerSpaceId] = React.useState<string | null>(null)
-  // prettier-ignore
-  const [explorerClipboard, setExplorerClipboardState] = React.useState<SpaceExplorerClipboardItem | null>(null)
-  // prettier-ignore
-  const [quickPreview, setQuickPreview] = React.useState<WorkspaceCanvasQuickPreviewState | null>(null)
+  const ui = useCanvasUiCommands()
+  const readUi = useReadCanvasUi()
+  // The explorer's Space, clipboard and preview are the canvas store's (#821 item 4), so the
+  // commands below read them when they run and the hook renders for none of them. What stays is the
+  // counter that tells a request it was replaced: a private count, not a mirror of the state.
   const transientRequestSequenceRef = React.useRef(0)
   const beginTransientRequest = React.useCallback(() => {
     const next = transientRequestSequenceRef.current + 1
@@ -58,52 +60,35 @@ export function useWorkspaceCanvasSpaceExplorer({
   const isTransientRequestCurrent = React.useCallback((sequence: number): boolean => {
     return transientRequestSequenceRef.current === sequence
   }, [])
+  const readQuickPreview = React.useCallback(() => readUi().quickPreview, [readUi])
 
   const dismissQuickPreview = React.useCallback(() => {
     transientRequestSequenceRef.current += 1
-    setQuickPreview(null)
-  }, [])
+    ui.setQuickPreview(null)
+  }, [ui])
 
-  React.useEffect(() => {
-    if (!openExplorerSpaceId) {
-      dismissQuickPreview()
-      return
-    }
+  // A Space that leaves the document closes its explorer: `CanvasEffects` watches the document and
+  // calls `closeSpaceExplorer`. The store keeps the preview inside the open Space, so no effect
+  // here dismisses it; only the requests still in flight are invalidated, as the commands run.
+  const openSpaceExplorer = React.useCallback(
+    (spaceId: string) => {
+      const normalized = spaceId.trim()
+      if (normalized.length === 0) {
+        return
+      }
 
-    if (spaces.some(space => space.id === openExplorerSpaceId)) {
-      return
-    }
-
-    setOpenExplorerSpaceId(null)
-    dismissQuickPreview()
-  }, [dismissQuickPreview, openExplorerSpaceId, spaces])
-
-  React.useEffect(() => {
-    const preview = quickPreview
-    if (!preview) {
-      return
-    }
-
-    if (openExplorerSpaceId !== preview.spaceId) {
-      dismissQuickPreview()
-    }
-  }, [dismissQuickPreview, openExplorerSpaceId, quickPreview])
-
-  useWorkspaceCanvasSpaceExplorerQuickPreviewDismiss({ quickPreview, dismissQuickPreview })
-
-  const openSpaceExplorer = React.useCallback((spaceId: string) => {
-    const normalized = spaceId.trim()
-    if (normalized.length === 0) {
-      return
-    }
-
-    setOpenExplorerSpaceId(normalized)
-  }, [])
+      if (readUi().explorerSpaceId !== normalized) {
+        transientRequestSequenceRef.current += 1
+      }
+      ui.openExplorer(normalized)
+    },
+    [readUi, ui],
+  )
 
   const closeSpaceExplorer = React.useCallback(() => {
-    setOpenExplorerSpaceId(null)
-    dismissQuickPreview()
-  }, [dismissQuickPreview])
+    transientRequestSequenceRef.current += 1
+    ui.closeExplorer()
+  }, [ui])
 
   const toggleSpaceExplorer = React.useCallback(
     (spaceId: string) => {
@@ -112,20 +97,13 @@ export function useWorkspaceCanvasSpaceExplorer({
         return
       }
 
-      setOpenExplorerSpaceId(previous => {
-        const next = previous === normalized ? null : normalized
-        if (next !== normalized) {
-          dismissQuickPreview()
-        }
-        return next
-      })
+      transientRequestSequenceRef.current += 1
+      ui.toggleExplorer(normalized)
     },
-    [dismissQuickPreview],
+    [ui],
   )
 
-  const setExplorerClipboard = React.useCallback((next: SpaceExplorerClipboardItem | null) => {
-    setExplorerClipboardState(next)
-  }, [])
+  const setExplorerClipboard = ui.setExplorerClipboard
 
   const findBlockingOpenDocument = React.useCallback(
     (uri: string): SpaceExplorerOpenDocumentBlock | null =>
@@ -337,17 +315,14 @@ export function useWorkspaceCanvasSpaceExplorer({
       isTransientRequestCurrent,
       resolveQuickPreviewState,
       materializePreviewState,
-      quickPreview,
-      setQuickPreview,
+      readQuickPreview,
+      setQuickPreview: ui.setQuickPreview,
       reactFlow,
       nodeDragSession,
       finalizeDraggedNodeDrop,
     })
 
   return {
-    openExplorerSpaceId,
-    explorerClipboard,
-    quickPreview,
     openSpaceExplorer,
     closeSpaceExplorer,
     toggleSpaceExplorer,

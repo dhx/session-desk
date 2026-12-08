@@ -1,4 +1,3 @@
-import type { MutableRefObject } from 'react'
 import type { Node } from '@xyflow/react'
 import type { TerminalNodeData, WorkspaceSpaceRect, WorkspaceSpaceState } from '../../../types'
 import type { LiveNodes } from '../../../utils/canvasLiveNodes'
@@ -37,7 +36,6 @@ export interface UseApplyNodeChangesParams {
   onNodesCommit: (commit: NodesCommit) => void
   /** A release: one write of the gesture's windows and Space frames. */
   onNodesRelease: (release: NodesRelease) => void
-  onSelectedNodeIdsChange?: (nodeIds: string[]) => void
   clearAgentLaunchToken: (nodeId: string) => void
   normalizePosition: (
     nodeId: string,
@@ -45,11 +43,14 @@ export interface UseApplyNodeChangesParams {
     size: { width: number; height: number },
   ) => { x: number; y: number }
   applyPendingScrollbacks: (targetNodes: Node<TerminalNodeData>[]) => Node<TerminalNodeData>[]
-  /** The committed nodes: a drag whose grabbed window leaves them has been aborted. */
-  nodes: Node<TerminalNodeData>[]
-  isNodeDraggingRef: MutableRefObject<boolean>
-  exclusiveNodeDragAnchorIdRef?: MutableRefObject<string | null>
-  nodeDragSession: WorkspaceCanvasNodeDragSession
+  nodeDragSession: Pick<
+    WorkspaceCanvasNodeDragSession,
+    | 'beginNodeDragSession'
+    | 'projectNodeDrag'
+    | 'applyPendingReleaseProjection'
+    | 'endNodeDragSession'
+    | 'clearDragStartSpaceSelection'
+  >
 }
 
 /** The Spaces with the rects of a released frame; the same array when no rect changes. */
@@ -90,18 +91,30 @@ export function areSpaceRectsEqual(
   return a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height
 }
 
+/**
+ * The nodes of a drag frame with every baselined window set back to where its projection starts
+ * from. A window the drag holds (`heldNodeIds`: the dragged ones and the overlay's) starts from its
+ * drag-start baseline, so one the drag pushed is pushed again from where the drag put it. Any
+ * other window starts from where the document has it now (`committedById`), so one that something
+ * else moved during the drag is pushed from its new place (#760). Without `committedById` every
+ * baselined window starts from its baseline.
+ */
 export function buildDragBaselineNodes({
   nodes,
   baselinePositionById,
   shiftNodeIds,
   shiftDx = 0,
   shiftDy = 0,
+  committedById = null,
+  heldNodeIds = null,
 }: {
   nodes: Node<TerminalNodeData>[]
   baselinePositionById: Map<string, { x: number; y: number }> | null
   shiftNodeIds: Set<string> | null
   shiftDx?: number
   shiftDy?: number
+  committedById?: ReadonlyMap<string, Node<TerminalNodeData>> | null
+  heldNodeIds?: ReadonlySet<string> | null
 }): Node<TerminalNodeData>[] {
   if (!baselinePositionById) {
     return nodes
@@ -113,11 +126,14 @@ export function buildDragBaselineNodes({
       return node
     }
 
+    const committed = heldNodeIds?.has(node.id) === true ? undefined : committedById?.get(node.id)
+    const start = committed ? committed.position : baseline
+
     const shouldShiftBaseline =
       shiftNodeIds?.has(node.id) === true && (shiftDx !== 0 || shiftDy !== 0)
     const resolvedBaseline = shouldShiftBaseline
-      ? { x: baseline.x + shiftDx, y: baseline.y + shiftDy }
-      : baseline
+      ? { x: start.x + shiftDx, y: start.y + shiftDy }
+      : start
 
     if (node.position.x === resolvedBaseline.x && node.position.y === resolvedBaseline.y) {
       return node
@@ -125,6 +141,47 @@ export function buildDragBaselineNodes({
 
     return { ...node, position: resolvedBaseline }
   })
+}
+
+/**
+ * The baselines a frame's projection moves to where the document has the window: a window that
+ * something else moved during the drag (its committed place is not its baseline), that the drag
+ * does not hold yet, and that this frame's projection pushed (`projectedPositionById` puts it
+ * elsewhere than where the document has it). From the next frame the drag holds it, in the
+ * overlay, and a held window keeps its baseline: this one is the place the drag pushed it from.
+ * Null when there is none, which is every frame of an ordinary drag. Iterates `committedNodes`:
+ * no map is built.
+ */
+export function collectPushedWindowBaselines({
+  committedNodes,
+  baselinePositionById,
+  projectedPositionById,
+  isHeld,
+}: {
+  committedNodes: readonly Node<TerminalNodeData>[]
+  baselinePositionById: ReadonlyMap<string, { x: number; y: number }>
+  projectedPositionById: ReadonlyMap<string, { x: number; y: number }>
+  isHeld: (nodeId: string) => boolean
+}): Map<string, { x: number; y: number }> | null {
+  let rebased: Map<string, { x: number; y: number }> | null = null
+  for (const node of committedNodes) {
+    const baseline = baselinePositionById.get(node.id)
+    const projected = projectedPositionById.get(node.id)
+    if (
+      !baseline ||
+      !projected ||
+      isHeld(node.id) ||
+      (baseline.x === node.position.x && baseline.y === node.position.y) ||
+      (projected.x === node.position.x && projected.y === node.position.y)
+    ) {
+      continue
+    }
+
+    rebased ??= new Map()
+    rebased.set(node.id, { x: node.position.x, y: node.position.y })
+  }
+
+  return rebased
 }
 
 /**

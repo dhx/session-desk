@@ -1,5 +1,5 @@
 import React from 'react'
-import { ViewportPortal, useReactFlow, useStore } from '@xyflow/react'
+import { ViewportPortal, useReactFlow } from '@xyflow/react'
 import { useTranslation } from '@app/renderer/i18n'
 import { useAppStore } from '@app/renderer/shell/store/useAppStore'
 import { resolveGitWorktreeApiForMount } from '@contexts/worktree/presentation/renderer/windows/mountAwareGitWorktreeApi'
@@ -24,7 +24,8 @@ import {
   WorkspaceSpaceRegionItem,
   type WorkspaceSpaceBranchBadge,
 } from './WorkspaceSpaceRegionItem'
-import { selectDragSurfaceSelectionMode } from '../../terminalNode/reactFlowState'
+import type { CanvasUiState } from '../../../store/canvasStore.ui'
+import { selectDragSurfaceMode } from '../../../store/canvasStore.selection'
 import {
   normalizeComparablePath,
   resolveClosestWorktree,
@@ -39,7 +40,7 @@ import {
   useWorkspaceSpacePullRequests,
 } from './WorkspaceSpaceRegionsOverlay.pullRequests'
 import { useWorktreeInfoByPath } from '../../../worktreeInfo/useWorktreeInfo'
-import type { CanvasLod } from './canvasLod'
+import { useCanvasCommands } from '../canvasCommands.context'
 import {
   useCanvasSelection,
   useCanvasUi,
@@ -52,16 +53,10 @@ interface WorkspaceSpaceRegionsOverlayProps {
   busyOperationBySpaceId?: ReadonlyMap<string, string>
   spaceFramePreview: ReadonlyMap<string, WorkspaceSpaceRect> | null
   openExplorerSpaceId: string | null
-  toggleExplorer: (spaceId: string) => void
-  handleSpaceDragHandlePointerDown: (
-    event: React.PointerEvent<HTMLDivElement> | React.MouseEvent<HTMLDivElement>,
-    spaceId: string,
-    options?: { mode?: 'auto' | 'region' },
-  ) => void
-  commitSpaceRename: (spaceId: string) => void
-  activateSpaceTitle: (spaceId: string, lod: CanvasLod) => void
-  onOpenSpaceMenu?: (spaceId: string, anchor: { x: number; y: number }) => void
 }
+
+const selectEditingSpaceId = (ui: CanvasUiState) => ui.spaceRename?.spaceId ?? null
+const selectSpaceRenameDraft = (ui: CanvasUiState) => ui.spaceRename?.draft ?? ''
 
 export function WorkspaceSpaceRegionsOverlay({
   workspacePath,
@@ -69,19 +64,22 @@ export function WorkspaceSpaceRegionsOverlay({
   busyOperationBySpaceId = new Map(),
   spaceFramePreview,
   openExplorerSpaceId,
-  toggleExplorer,
-  handleSpaceDragHandlePointerDown,
-  commitSpaceRename,
-  activateSpaceTitle,
-  onOpenSpaceMenu,
 }: WorkspaceSpaceRegionsOverlayProps): React.JSX.Element {
   const { t } = useTranslation()
   const ui = useCanvasUiCommands()
-  const editingSpaceId = useCanvasUi(state => state.spaceRename?.spaceId ?? null)
-  const spaceRenameDraft = useCanvasUi(state => state.spaceRename?.draft ?? '')
+  const commands = useCanvasCommands()
+  const {
+    commitRename: commitSpaceRename,
+    startRename: startSpaceRename,
+    dragHandlePointerDown: handleSpaceDragHandlePointerDown,
+    openActionMenu: onOpenSpaceMenu,
+  } = commands.spaces
+  const toggleExplorer = commands.explorer.toggle
+  const editingSpaceId = useCanvasUi(selectEditingSpaceId)
+  const spaceRenameDraft = useCanvasUi(selectSpaceRenameDraft)
   const selectedSpaceIds = useCanvasSelection(selection => selection.spaceIds)
   const reactFlow = useReactFlow()
-  const isDragSurfaceSelectionMode = useStore(selectDragSurfaceSelectionMode)
+  const isDragSurfaceSelectionMode = useCanvasSelection(selectDragSurfaceMode)
   const selectedSpaceIdSet = React.useMemo(() => new Set(selectedSpaceIds), [selectedSpaceIds])
   const branchRenameInputRef = React.useRef<HTMLInputElement | null>(null)
   const [refreshNonce, setRefreshNonce] = React.useState(0)
@@ -198,6 +196,10 @@ export function WorkspaceSpaceRegionsOverlay({
 
   const closeBranchRename = React.useCallback(() => {
     setBranchRename(previous => (previous?.isSubmitting ? previous : null))
+  }, [])
+
+  const changeBranchName = React.useCallback((nextName: string) => {
+    setBranchRename(previous => (previous ? { ...previous, nextName, error: null } : previous))
   }, [])
 
   const submitBranchRename = React.useCallback(async () => {
@@ -365,7 +367,7 @@ export function WorkspaceSpaceRegionsOverlay({
               onSpaceRenameDraftChange={ui.setSpaceRenameDraft}
               commitSpaceRename={commitSpaceRename}
               cancelSpaceRename={ui.cancelSpaceRename}
-              activateSpaceTitle={activateSpaceTitle}
+              startSpaceRename={startSpaceRename}
               handleSpaceDragHandlePointerDown={handleSpaceDragHandlePointerDown}
               updateHandleCursor={updateHandleCursor}
               resolvedWorktreeInfo={resolvedWorktreeInfo}
@@ -396,7 +398,7 @@ export function WorkspaceSpaceRegionsOverlay({
       <WorkspaceSpaceBranchRenameDialog
         branchRename={branchRename}
         branchRenameInputRef={branchRenameInputRef}
-        setBranchRename={setBranchRename}
+        onBranchNameChange={changeBranchName}
         closeBranchRename={closeBranchRename}
         submitBranchRename={submitBranchRename}
       />

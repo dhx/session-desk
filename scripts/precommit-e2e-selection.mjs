@@ -23,6 +23,18 @@ export const QUICK_E2E_GROUPS = {
         path,
       ),
   },
+  agents: {
+    reason:
+      'Agent launch argv, terminal state restore and the CLI agent wait still work end to end.',
+    tests: [
+      e2e('agent.initial-prompt-argv'),
+      e2e('agent-terminal-state-restore'),
+      e2e('cli.node-create-agent-wait'),
+    ],
+    // Agent contexts, and agent files of the renderer, main process, shared runtime and workspace
+    // (hooks, lifecycle, launch). Source only: agent E2E files select themselves as changed tests.
+    matches: path => /^src\/.*agent/.test(path),
+  },
   plugins: {
     reason: 'Independent install/reload/restart, Web views, contribution preferences and details.',
     tests: [
@@ -67,6 +79,7 @@ export const QUICK_E2E_GROUPS = {
       e2e('workspace-canvas.website-window.device-pixel-ratio'),
       e2e('workspace-canvas.website-window.freeze'),
       e2e('workspace-canvas.website-window.iframe'),
+      e2e('workspace-canvas.website-window.project-switch'),
       e2e('workspace-canvas.far-view'),
       e2e('recovery.managed-claude-convergence'),
     ],
@@ -258,7 +271,7 @@ export function shouldRunWorkerCliContracts(changes, full = false) {
   return (
     full ||
     changes.some(({ path }) =>
-      /^(?:src\/(?:app\/(?:cli|worker|main\/controlSurface)\/|contexts\/(?:worker|agent|terminal|plugins)\/|shared\/contracts\/|platform\/process\/)|tests\/contract\/worker-cli\/|tests\/e2e\/(?:cli\.|worker-|plugins\.commands)|tests\/support\/(?:cliSessionGrant|sessionGrantCases|boundedSpawning|cliLineageAgent)\.ts$|scripts\/(?:build-cli|run-precommit-e2e|precommit-e2e-selection)|(?:package\.json|pnpm-lock\.yaml|electron\.vite\.config\.ts)$)/.test(
+      /^(?:src\/(?:app\/(?:cli|worker|main\/controlSurface)\/|contexts\/(?:worker|agent|terminal|plugins)\/|shared\/contracts\/|platform\/process\/)|tests\/contract\/worker-cli\/|tests\/e2e\/(?:cli\.|worker-|plugins\.commands)|tests\/support\/(?:cliSessionGrant|sessionGrantCases|boundedSpawning|cliLineageAgent)\.ts$|scripts\/(?:build-cli|run-precommit-e2e|precommit-e2e-selection)|(?:package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|electron\.vite\.config\.ts)$)/.test(
         path.replaceAll('\\', '/'),
       ),
     )

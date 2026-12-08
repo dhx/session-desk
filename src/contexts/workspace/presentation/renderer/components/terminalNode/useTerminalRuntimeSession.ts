@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { getPtyEventHub } from '@app/renderer/shell/utils/ptyEventHub'
 import { createRollingTextBuffer } from '../../utils/rollingTextBuffer'
 import { createRuntimeTerminalInputBridge } from './createRuntimeTerminalInputBridge'
+import { observeTerminalTitle } from './terminalTitleObserver'
 import {
   clearCachedTerminalScreenStateInvalidation,
   getCachedTerminalScreenState,
@@ -30,6 +31,7 @@ import {
 import {
   shouldReusePreservedXtermSession,
   scheduleTestEnvironmentTerminalAutoFocus,
+  createHostWindowsPtySync,
   prepareRuntimePresentationAttach,
   registerRuntimeRendererAndThemeSync,
   shouldAwaitRestoredAgentVisibleOutput,
@@ -42,7 +44,10 @@ import { createOptionalOpenCodeThemeBridge } from './openCodeThemeBridgeFactory'
 import { createRestoredAgentVisibilityGate } from './restoredAgentVisibilityGate'
 import { startRuntimeTerminalHydration } from './runtimeHydrationStarter'
 import { subscribeRuntimeTerminalEvents } from './useTerminalRuntimeSession.events'
-import { resetTerminalGeometryRevisionDomain } from './terminalGeometryCoordinator'
+import {
+  registerTerminalGeometryAttach,
+  resetTerminalGeometryRevisionDomain,
+} from './terminalGeometryCoordinator'
 export function useTerminalRuntimeSession({
   nodeId,
   sessionId,
@@ -227,6 +232,7 @@ export function useTerminalRuntimeSession({
         return true
       },
     })
+    const titleObserver = observeTerminalTitle(terminal, sessionId)
     const openCodeThemeBridge = createOptionalOpenCodeThemeBridge({
       terminalProvider,
       terminal,
@@ -283,6 +289,7 @@ export function useTerminalRuntimeSession({
         }),
         isCurrent: () => !isDisposed && terminalRef.current === terminal,
       }),
+      onHostWindowsPty: createHostWindowsPtySync(terminal),
       requirePostGeometrySnapshotOutput: shouldRequirePostGeometrySnapshotOutput({
         kind,
         isLiveSessionReattach,
@@ -290,6 +297,7 @@ export function useTerminalRuntimeSession({
         agentLaunchMode: agentLaunchModeRef.current,
       }),
     })
+    registerTerminalGeometryAttach(terminal, sessionId, attachPromise)
     const committedScreenStateRecorder = createCommittedScreenStateRecorder({
       serializeAddon,
       sessionId,
@@ -429,6 +437,7 @@ export function useTerminalRuntimeSession({
       runtimeInputBridge.dispose()
       pendingUserInputBuffer.length = 0
       openCodeThemeBridge?.dispose()
+      titleObserver.dispose()
       if (isInvalidated) {
         cancelScrollbackPublish()
         clearCachedTerminalScreenStateInvalidation(nodeId, sessionId)

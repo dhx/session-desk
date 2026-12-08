@@ -1,7 +1,7 @@
 # Electron E2E budgets
 
 `pnpm e2e:budget` enumerates every declaration with Playwright `--list --reporter=json`.
-It does not launch Electron. `cases-*.json` owns the accepted count and IDs, including
+It does not launch Electron. `cases-*.json` owns the accepted IDs, including
 skipped and platform-specific cases. Use `test.skip` for platform gating, never conditional
 declaration. IDs use the owning spec file and full title path, including parameters;
 source line numbers, helper locations, project names and machine paths are excluded.
@@ -21,7 +21,9 @@ so an old entry cannot silently be reused. Same-file removed/added titles are sh
 as possible renames; that is a review hint, not a claim of assertion equivalence.
 
 The four stable SHA-256 partitions keep generated JSON within the repository line limit.
-Do not edit generated baselines by hand. Counts are per partition; their sum is the budget.
+Do not edit generated baselines by hand. A partition stores its entries only, with no total:
+the budget is the set of IDs. A stored total would merge to one side's value when two pull
+requests add to the same partition, and break the file on `main`.
 The initial 717 cases retain every existing assertion; inventory acceptance does not imply
 that every legacy case belongs at the E2E layer forever.
 
@@ -30,7 +32,7 @@ that every legacy case belongs at the E2E layer forever.
 CI retains the list reporter and writes the complete Playwright JSON report to an artifact
 per Ubuntu/macOS shard, even on failure. macOS duration artifacts come from push runs on
 `main` and manual runs only: pull request runs skip the macOS shards. `e2e-duration-summary` downloads the
-seven artifacts of a push or manual run (four Ubuntu and three macOS) and the four Ubuntu artifacts of a
+eight artifacts of a push or manual run (five Ubuntu and three macOS) and the five Ubuntu artifacts of a
 pull request run, which has no macOS shards, and writes the job summary. The shard counts live in
 `E2E_SHARD_COUNTS` in `scripts/lib/e2e-shards.mjs`. Run it locally with downloaded artifacts:
 
@@ -42,7 +44,7 @@ node scripts/report-e2e-durations.mjs artifacts/e2e-durations --expect ubuntu
 `--expect` lists the platforms the run has (CI passes `ubuntu` on a pull request run and
 `ubuntu,macos` otherwise); a platform that is not listed is not read, raises no warning and is
 shown as not in this run. Without it every platform is expected. The script expects
-`ubuntu-1.json` through `ubuntu-4.json` and, when macOS is expected, `macos-1.json` through
+`ubuntu-1.json` through `ubuntu-5.json` and, when macOS is expected, `macos-1.json` through
 `macos-3.json`. It sums all attempts for serial cost and separately reports Playwright's
 wall time, including shared hooks and runner overhead. It includes skipped, failed,
 timed-out, interrupted and not-started cases. Hard runner termination may prevent JSON
@@ -100,7 +102,7 @@ the earlier run's passing observations despite its overall failed conclusion:
 
 Review recent runs with `gh run list --repo DeadWaveWave/opencove --workflow CI` and
 `gh api repos/DeadWaveWave/opencove/actions/runs/<run>/artifacts --paginate`. Include main
-pushes and PR revisions based on the current shard workflow when all seven non-expired
+pushes and PR revisions based on the current shard workflow when all eight non-expired
 artifacts exist. Download into fresh directories and flatten them to match CI's
 `merge-multiple` download layout:
 

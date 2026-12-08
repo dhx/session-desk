@@ -89,6 +89,10 @@ export class LibghosttyPresentationEngine implements TerminalPresentationEngine 
     this.titleListeners.push(listener)
   }
 
+  public setWindowsPty(): void {
+    // ConPTY quirks are xterm's; libghostty-vt has no setting for them.
+  }
+
   public dispose(): void {
     this.titleListeners.length = 0
     this.terminal.free()

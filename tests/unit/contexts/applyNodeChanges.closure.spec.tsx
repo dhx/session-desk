@@ -26,9 +26,6 @@ vi.mock('../../../src/contexts/workspace/presentation/renderer/utils/nodeRuntime
 
 function dragSession(): WorkspaceCanvasNodeDragSession {
   return {
-    nodeDragPointerAnchorRef: { current: null },
-    dragBaselinePositionByIdRef: { current: null },
-    dragBaselineSpaceRectByIdRef: { current: null },
     beginNodeDragSession: vi.fn(),
     endNodeDragSession: vi.fn(),
     clearNodeDragProjection: vi.fn(),
@@ -81,10 +78,8 @@ describe('ReactFlow removal closure notifications', () => {
             clearAgentLaunchToken: vi.fn(),
             normalizePosition: (_id, desired) => desired,
             applyPendingScrollbacks: nodes => nodes,
-            nodes: [],
-            isNodeDraggingRef: { current: false },
             nodeDragSession: dragSession(),
-          }),
+          }).applyChanges,
         {
           wrapper: ({ children }) => (
             <CanvasStoreTestProvider>

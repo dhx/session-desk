@@ -4,6 +4,9 @@ import {
   listPersistedWorkspaceApprovalRoots,
 } from '../../../src/contexts/workspace/infrastructure/approval/PersistedWorkspaceApproval'
 
+// #889: persisted roots are approved only through the adoption port; these rows run the adoption.
+const pendingAdoption = { isComplete: async () => false, markComplete: async () => undefined }
+
 describe('PersistedWorkspaceApproval', () => {
   it('lists unique persisted workspace roots from app state', () => {
     expect(
@@ -65,6 +68,7 @@ describe('PersistedWorkspaceApproval', () => {
 
     const gate = createPersistedWorkspaceApprovalGate({
       approvedWorkspaces,
+      adoption: pendingAdoption,
       readAppState: async () => ({
         activeWorkspaceId: 'workspace-1',
         workspaces: [{ id: 'workspace-1', name: 'One', path: '/tmp/persisted', nodes: [] }],
@@ -101,6 +105,7 @@ describe('PersistedWorkspaceApproval', () => {
 
     const gate = createPersistedWorkspaceApprovalGate({
       approvedWorkspaces,
+      adoption: pendingAdoption,
       readAppState: async () => {
         throw new Error('Storage is unavailable')
       },
@@ -132,6 +137,7 @@ describe('PersistedWorkspaceApproval', () => {
 
     const gate = createPersistedWorkspaceApprovalGate({
       approvedWorkspaces,
+      adoption: pendingAdoption,
       readAppState,
       onError,
     })
@@ -167,6 +173,7 @@ describe('PersistedWorkspaceApproval', () => {
 
     const gate = createPersistedWorkspaceApprovalGate({
       approvedWorkspaces,
+      adoption: pendingAdoption,
       readAppState,
     })
 
@@ -185,5 +192,34 @@ describe('PersistedWorkspaceApproval', () => {
     await expect(gate.approvedWorkspaces.registerRoot('/tmp/later')).resolves.toBeUndefined()
     await expect(gate.approvedWorkspaces.isPathApproved('/tmp/later')).resolves.toBe(true)
     expect(readAppState).toHaveBeenCalledTimes(2)
+  })
+
+  it('waits for startup hydration before approving a batch of roots', async () => {
+    let releaseHydration: (() => void) | null = null
+    const hydrationBarrier = new Promise<void>(resolve => {
+      releaseHydration = resolve
+    })
+    const registerRoots = vi.fn(async (_rootPaths: string[]) => undefined)
+    const gate = createPersistedWorkspaceApprovalGate({
+      approvedWorkspaces: {
+        registerRoot: vi.fn(async () => undefined),
+        registerRoots,
+        isPathApproved: vi.fn(async () => false),
+      },
+      adoption: pendingAdoption,
+      readAppState: async () => {
+        await hydrationBarrier
+        return null
+      },
+    })
+
+    const batch = gate.approvedWorkspaces.registerRoots?.(['/tmp/new-root'])
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(registerRoots).not.toHaveBeenCalled()
+
+    releaseHydration?.()
+    await batch
+
+    expect(registerRoots).toHaveBeenCalledWith(['/tmp/new-root'])
   })
 })

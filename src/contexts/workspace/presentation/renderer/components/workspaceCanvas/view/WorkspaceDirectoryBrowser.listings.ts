@@ -2,22 +2,27 @@ import React from 'react'
 import { useTranslation } from '@app/renderer/i18n'
 import type { FileSystemEntry } from '@shared/contracts/dto'
 import { resolveFilesystemApiForMount } from '../../../utils/mountAwareFilesystemApi'
-import { toErrorMessage } from '../helpers'
+import {
+  describeExplorerReadError,
+  type ExplorerReadError,
+} from './WorkspaceDirectoryBrowser.errors'
 import { isWithinRootUri, sortEntries } from './WorkspaceSpaceExplorerOverlay.helpers'
 
-type DirectoryListing = {
+export type DirectoryListing = {
   entries: FileSystemEntry[]
   isLoading: boolean
-  error: string | null
+  error: ExplorerReadError | null
 }
 
 export function useDirectoryListings({
   rootUri,
   mountId,
+  remoteMount = false,
   expandedDirectoryUris,
 }: {
   rootUri: string
   mountId: string | null
+  remoteMount?: boolean | null
   expandedDirectoryUris: Set<string>
 }) {
   const { t } = useTranslation()
@@ -48,7 +53,11 @@ export function useDirectoryListings({
         const result = await api.readDirectory({ uri })
         listing = { entries: sortEntries(result.entries), isLoading: false, error: null }
       } catch (error) {
-        listing = { entries: [], isLoading: false, error: toErrorMessage(error) }
+        listing = {
+          entries: [],
+          isLoading: false,
+          error: describeExplorerReadError(error, { remoteMount, t }),
+        }
       }
       if (generation.current !== requestGeneration) {
         return
@@ -56,7 +65,7 @@ export function useDirectoryListings({
       requests.current.delete(uri)
       setDirectoryListings(previous => ({ ...previous, [uri]: listing }))
     },
-    [mountId, t],
+    [mountId, remoteMount, t],
   )
 
   React.useEffect(() => {
@@ -97,7 +106,14 @@ export function useDirectoryExpansion({
   rootUri: string
   expandedUris?: string[]
   onExpandedUrisChange?: (uris: string[]) => void
-}): [Set<string>, React.Dispatch<React.SetStateAction<Set<string>>>] {
+}): {
+  expanded: Set<string>
+  toggleDirectory: (uri: string) => void
+  /** Delete only: a directory that is already shut stays shut. */
+  collapseDirectory: (uri: string) => void
+  expandDirectory: (uri: string) => void
+  collapseAll: () => void
+} {
   const [local, setLocal] = React.useState<Set<string>>(() => new Set())
   const expanded = React.useMemo(
     () => (expandedUris ? new Set(expandedUris) : local),
@@ -105,10 +121,12 @@ export function useDirectoryExpansion({
   )
   const latest = React.useRef(expanded)
   latest.current = expanded
-  const update = React.useCallback<React.Dispatch<React.SetStateAction<Set<string>>>>(
-    action => {
+  // Two operations can come before the owner of a controlled set answers, so each one builds on
+  // the set the previous one published.
+  const update = React.useCallback(
+    (recipe: (previous: Set<string>) => Set<string>) => {
       const previous = latest.current
-      const next = typeof action === 'function' ? action(previous) : action
+      const next = recipe(previous)
       if (next.size === previous.size && [...next].every(uri => previous.has(uri))) {
         return
       }
@@ -121,10 +139,35 @@ export function useDirectoryExpansion({
     },
     [onExpandedUrisChange],
   )
+  const toggleDirectory = React.useCallback(
+    (uri: string) =>
+      update(previous => {
+        const next = new Set(previous)
+        if (!next.delete(uri)) {
+          next.add(uri)
+        }
+        return next
+      }),
+    [update],
+  )
+  const collapseDirectory = React.useCallback(
+    (uri: string) =>
+      update(previous => {
+        const next = new Set(previous)
+        next.delete(uri)
+        return next
+      }),
+    [update],
+  )
+  const expandDirectory = React.useCallback(
+    (uri: string) => update(previous => new Set(previous).add(uri)),
+    [update],
+  )
+  const collapseAll = React.useCallback(() => update(() => new Set()), [update])
   React.useEffect(() => {
     if (!expandedUris) {
       setLocal(new Set())
     }
   }, [rootUri, expandedUris])
-  return [expanded, update]
+  return { expanded, toggleDirectory, collapseDirectory, expandDirectory, collapseAll }
 }

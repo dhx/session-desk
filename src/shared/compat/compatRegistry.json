@@ -59,14 +59,6 @@
       "reason": "Reads recovery records and checksums written before durable runtime bindings, and mirrors scrollback into node_scrollback rows for readers that predate recovery records.",
       "decidedIn": "#642"
     },
-    "home-worker-config-legacy-lease": {
-      "kind": "user-data",
-      "expires": {
-        "dataBefore": "0.5.0"
-      },
-      "reason": "Recognizes the single-file home Worker configuration lease written by earlier builds next to the current lease directory.",
-      "decidedIn": "#642"
-    },
     "legacy-managed-agent-hooks": {
       "kind": "machine-residue",
       "expires": {
@@ -210,6 +202,46 @@
       },
       "reason": "Infers the runtime kind (WSL, Windows or POSIX) from the shell path for profiles saved without one; wsl.exe is the Windows WSL launcher that decides the WSL case.",
       "decidedIn": "#642"
+    },
+    "agent-exit-renderer-writer": {
+      "kind": "peer-version",
+      "expires": {
+        "until": "0.7.0"
+      },
+      "reason": "Desktop can reuse an older Worker that does not record agent exits; the renderer writes exit fields only when the connected Worker lacks features.agentExitObservationV1.",
+      "decidedIn": "#786"
+    },
+    "terminal-geometry-renderer-writer": {
+      "kind": "peer-version",
+      "expires": {
+        "until": "0.7.0"
+      },
+      "reason": "Desktop can reuse an older Worker that does not record committed terminal geometry; the renderer writes terminalGeometry only when the connected Worker lacks features.terminalGeometryObservationV1.",
+      "decidedIn": "#913"
+    },
+    "terminal-scrollback-renderer-writer": {
+      "kind": "peer-version",
+      "expires": {
+        "until": "0.7.0"
+      },
+      "reason": "Desktop can reuse an older Worker that reserves recovery records only on renderer saves; the renderer uploads terminal scrollback only when the connected Worker lacks features.terminalScrollbackCheckpointV1.",
+      "decidedIn": "#919"
+    },
+    "approved-roots-folded-spelling": {
+      "kind": "user-data",
+      "expires": {
+        "dataBefore": "0.6.0"
+      },
+      "reason": "Reads approved-workspaces files written before exact on-disk spelling (no spelling field, case-folded win32 entries), resolves each entry against the disk, drops case-sibling ambiguity and retries entries that could not be resolved.",
+      "decidedIn": "#901"
+    },
+    "approved-roots-startup-adoption": {
+      "kind": "user-data",
+      "expires": {
+        "dataBefore": "0.6.0"
+      },
+      "reason": "Approves, once, the roots found in persisted state written by builds whose startup gate approved all of it, and again when the approvals file is lost.",
+      "decidedIn": "#889"
     }
   }
 }

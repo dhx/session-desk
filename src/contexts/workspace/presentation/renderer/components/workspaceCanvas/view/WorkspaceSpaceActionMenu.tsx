@@ -16,7 +16,7 @@ import {
   UndoIcon,
 } from '@app/renderer/components/ui/pixelIcons'
 import { useTranslation } from '@app/renderer/i18n'
-import type { WorkspacePathOpener, WorkspacePathOpenerId } from '@shared/contracts/dto'
+import type { WorkspacePathOpener, WorkspacePathOpenerRef } from '@shared/contracts/dto'
 import { LABEL_COLORS, type LabelColor } from '@shared/types/labelColor'
 import type { SpaceActionMenuState } from '../types'
 import { useWorkspaceCollapse } from '../collapse/WorkspaceCollapseContext'
@@ -44,7 +44,7 @@ interface WorkspaceSpaceActionMenuProps {
   onCreateWorktree: (anchor: { x: number; y: number }) => void
   onArchive: (anchor: { x: number; y: number }) => void
   onCopyPath: () => void | Promise<void>
-  onOpenPath: (openerId: WorkspacePathOpenerId) => void | Promise<void>
+  onOpenPath: (openerId: WorkspacePathOpenerRef) => void | Promise<void>
 }
 
 const SUBMENU_WIDTH = MENU_WIDTH
@@ -58,12 +58,27 @@ function renderMark(checked: boolean): React.JSX.Element {
   )
 }
 
-function getWorkspacePathOpenerSortRank(openerId: WorkspacePathOpenerId): number {
+/** Terminal apps: sorted right after the file manager and shown with the terminal icon. */
+const TERMINAL_OPENER_IDS: ReadonlySet<WorkspacePathOpenerRef> = new Set([
+  'terminal',
+  'iterm',
+  'warp',
+  'ghostty',
+  'wezterm',
+])
+
+function getWorkspacePathOpenerSortRank(opener: WorkspacePathOpener): number {
+  // Custom targets come last, in the order they were saved.
+  if (opener.kind === 'custom') {
+    return 3
+  }
+
+  const openerId = opener.id
   if (openerId === 'finder') {
     return 0
   }
 
-  if (openerId === 'terminal') {
+  if (TERMINAL_OPENER_IDS.has(openerId)) {
     return 1
   }
 
@@ -73,10 +88,14 @@ function getWorkspacePathOpenerSortRank(openerId: WorkspacePathOpenerId): number
 function sortWorkspacePathOpeners(openers: WorkspacePathOpener[]): WorkspacePathOpener[] {
   return [...openers].sort((left, right) => {
     const rankDifference =
-      getWorkspacePathOpenerSortRank(left.id) - getWorkspacePathOpenerSortRank(right.id)
+      getWorkspacePathOpenerSortRank(left) - getWorkspacePathOpenerSortRank(right)
 
     if (rankDifference !== 0) {
       return rankDifference
+    }
+
+    if (left.kind === 'custom') {
+      return 0
     }
 
     return left.label.localeCompare(right.label, undefined, { sensitivity: 'base' })
@@ -452,8 +471,10 @@ export function WorkspaceSpaceActionMenu({
             >
               {opener.id === 'finder' ? (
                 <FolderOpenIcon className="workspace-context-menu__icon" />
-              ) : ['terminal', 'iterm', 'warp', 'ghostty'].includes(opener.id) ? (
+              ) : TERMINAL_OPENER_IDS.has(opener.id) ? (
                 <TerminalIcon className="workspace-context-menu__icon" />
+              ) : opener.kind === 'custom' ? (
+                <PackageIcon className="workspace-context-menu__icon" />
               ) : (
                 <CodeIcon className="workspace-context-menu__icon" />
               )}

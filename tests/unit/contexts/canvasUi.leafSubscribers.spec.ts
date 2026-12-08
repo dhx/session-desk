@@ -1,10 +1,9 @@
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
-import ts from 'typescript'
+import ts from 'typescript6'
 import { describe, expect, it } from 'vitest'
 
 const CANVAS_DIR = 'src/contexts/workspace/presentation/renderer/components/workspaceCanvas/'
-const CANVAS_STATE_HOOK = 'hooks/useCanvasState.ts'
 const SPACE_OVERLAY = 'view/WorkspaceSpaceRegionsOverlay.tsx'
 const REMOVED_NAMES = [
   'selectedSpaceIdsRef',
@@ -16,6 +15,13 @@ const REMOVED_NAMES = [
 ]
 const DRAFT_OVERLAY = 'view/WorkspaceSelectionDraftOverlay.tsx'
 const CANVAS_MENUS = 'view/WorkspaceCanvasMenus.tsx'
+const SELECTION_SYNC = 'view/NodesSelectionActiveSync.tsx'
+const CANVAS_EFFECTS = 'CanvasEffects.tsx'
+const COLLAPSE_PROVIDER = 'collapse/WorkspaceCollapseProvider.tsx'
+const MINIMAP_DOCK = 'view/WorkspaceMinimapDock.tsx'
+const DOCUMENT_NAVIGATION = 'hooks/useWorkspaceDocumentNavigation.ts'
+const NODE_TYPES = 'nodeTypes.tsx'
+const TASK_NODE_TYPE = 'nodeTypes.task.tsx'
 const FLOW_HOST = 'CanvasFlowHost.tsx'
 const SNAP_GUIDES_OVERLAY = 'view/WorkspaceSnapGuidesOverlay.tsx'
 const STORE_DIR = 'src/contexts/workspace/presentation/renderer/store/'
@@ -36,11 +42,12 @@ describe('canvas UI subscriptions', () => {
     expect(offenders).toEqual([])
   })
 
-  // Decision 5 of #692: `useCanvasState` (nodeIds, for flowNodes) and the Space overlay
-  // (spaceIds) are the only subscribers of the `selection` slice.
-  // Scans every tracked source file, so a subscription in WorkspaceCanvasInner or anywhere else
-  // fails too.
-  it('useCanvasSelection is called only by useCanvasState and the Space overlay', () => {
+  // Decision 5 of #692, as S9 of #647 leaves it: the leaves that render a selection value subscribe
+  // to the `selection` slice. They are the flow host (the node ids and the drag-surface mode, for
+  // the decoration), the selection sync (the count), the menus (the one selected window), the Space
+  // overlay (the Space ids), the view (the mode) and the terminal viewport state. Scans every
+  // tracked source file, so a subscription in WorkspaceCanvasInner, in a hook or anywhere else fails.
+  it('useCanvasSelection is called only by the host, the effects (the selected ids, for the retain), the selection sync, the menus, the Space overlay, the view and the terminal viewport state', () => {
     const files = execFileSync('git', ['ls-files', 'src'], { encoding: 'utf8' })
       .split('\n')
       .filter(file => /\.tsx?$/.test(file) && !/\.(spec|test)\./.test(file))
@@ -48,23 +55,28 @@ describe('canvas UI subscriptions', () => {
 
     const callers = files.filter(file => /\buseCanvasSelection\(/.test(readFileSync(file, 'utf8')))
 
-    expect(callers.map(file => file.slice(CANVAS_DIR.length)).sort()).toEqual(
-      [CANVAS_STATE_HOOK, SPACE_OVERLAY].sort(),
+    expect(callers.sort()).toEqual(
+      [
+        `${CANVAS_DIR}${FLOW_HOST}`,
+        `${CANVAS_DIR}${CANVAS_EFFECTS}`,
+        `${CANVAS_DIR}${SELECTION_SYNC}`,
+        `${CANVAS_DIR}${CANVAS_MENUS}`,
+        `${CANVAS_DIR}${SPACE_OVERLAY}`,
+        `${CANVAS_DIR}WorkspaceCanvasView.tsx`,
+        'src/contexts/workspace/presentation/renderer/components/terminalNode/useTerminalViewportState.ts',
+      ].sort(),
     )
   })
 
-  // `flowNodes` needs the node ids during render. A subscription to anything else in
-  // `useCanvasState` (the Space ids, or the whole slice) would render WorkspaceCanvasInner on every
-  // Space selection change.
-  it('useCanvasState subscribes only to the selected node ids', () => {
-    const source = readFileSync(`${CANVAS_DIR}${CANVAS_STATE_HOOK}`, 'utf8')
+  // The host decorates the nodes with the selection: it needs the node ids and the mode, and a
+  // subscription to anything else (the Space ids, the whole slice) would render it for a Space
+  // selection.
+  it('the flow host subscribes only to the selected node ids and the drag-surface mode', () => {
+    const source = readFileSync(`${CANVAS_DIR}${FLOW_HOST}`, 'utf8')
 
-    const calls = source.match(/\buseCanvasSelection\(/g) ?? []
-    const nodeIdCalls =
-      source.match(/\buseCanvasSelection\(\s*(\w+)\s*=>\s*\1\.nodeIds\s*,?\s*\)/g) ?? []
-
-    expect(calls).toHaveLength(1)
-    expect(nodeIdCalls).toHaveLength(1)
+    expect(source.match(/\buseCanvasSelection\(/g)).toHaveLength(2)
+    expect(source.match(/\buseCanvasSelection\(selectNodeIds\)/g)).toHaveLength(1)
+    expect(source.match(/\buseCanvasSelection\(selectDragSurfaceMode\)/g)).toHaveLength(1)
   })
 
   it('no tracked source file under src names the removed selection refs and setters', () => {
@@ -97,7 +109,10 @@ function walk(node: ts.Node, visit: (node: ts.Node) => void): void {
   ts.forEachChild(node, child => walk(child, visit))
 }
 
-/** The value exports of a module: functions, classes, variables and `export { }` names. */
+/**
+ * The value exports of a module: functions, classes, variables and `export { }` names, each once
+ * (an overloaded function is one export).
+ */
 function valueExports(file: ts.SourceFile): string[] {
   const names: string[] = []
   for (const statement of file.statements) {
@@ -131,7 +146,7 @@ function valueExports(file: ts.SourceFile): string[] {
       }
     }
   }
-  return names.sort()
+  return [...new Set(names)].sort()
 }
 
 // What a selector may be built of: reads, comparisons and primitives. An allow-list: a deny-list
@@ -172,18 +187,23 @@ const SELECTOR_NODE_KINDS = new Set<ts.SyntaxKind>([
  * re-subscribes on every render; a body that allocates renders its subscriber on every
  * notification, and loops when the selector is inline or the subscription is `useStore`.
  */
-function selectorViolations(source: string, fileName = 'source.tsx'): string[] {
+function selectorViolations(
+  source: string,
+  fileName = 'source.tsx',
+  hookName = 'useCanvasInteraction',
+): string[] {
   const file = parse(source, fileName)
   const localNames = new Set<string>()
+  // Names a parameterised selector of the document may call: an import or a module-scope function
+  // declaration. Only the parameterised overload of `useCanvasDocument` demands a primitive result by
+  // type; a selector without inputs may return an object, so a call there could allocate per read.
+  const callableNames = new Set<string>()
   const bindings = new Map<string, ts.Node[]>()
   const violations: string[] = []
   const where = (node: ts.Node) =>
     `${fileName}:${file.getLineAndCharacterOfPosition(node.getStart()).line + 1}`
   walk(file, node => {
-    if (
-      ts.isImportSpecifier(node) &&
-      (node.propertyName ?? node.name).text === 'useCanvasInteraction'
-    ) {
+    if (ts.isImportSpecifier(node) && (node.propertyName ?? node.name).text === hookName) {
       localNames.add(node.name.text)
     }
     if (
@@ -196,7 +216,13 @@ function selectorViolations(source: string, fileName = 'source.tsx'): string[] {
     ) {
       bindings.set(node.name.text, [...(bindings.get(node.name.text) ?? []), node])
     }
-    if (ts.isPropertyAccessExpression(node) && node.name.text === 'useCanvasInteraction') {
+    if (ts.isImportSpecifier(node)) {
+      callableNames.add(node.name.text)
+    }
+    if (ts.isFunctionDeclaration(node) && node.name && node.parent === file) {
+      callableNames.add(node.name.text)
+    }
+    if (ts.isPropertyAccessExpression(node) && node.name.text === hookName) {
       violations.push(`${where(node)}: the hook is reached through a namespace`)
     }
   })
@@ -231,7 +257,22 @@ function selectorViolations(source: string, fileName = 'source.tsx'): string[] {
     if (arrow.parameters.some(parameter => parameter.initializer)) {
       violations.push(`${where(node)}: a parameter default allocates`)
     }
+    // The inputs of a parameterised selector are passed as plain names or reads, never built.
+    for (const extra of node.arguments.slice(1)) {
+      if (!ts.isIdentifier(extra) && !ts.isPropertyAccessExpression(extra)) {
+        violations.push(`${where(node)}: ${ts.SyntaxKind[extra.kind]} as an input of the selector`)
+      }
+    }
     walk(arrow.body, child => {
+      if (
+        hookName === 'useCanvasDocument' &&
+        node.arguments.length > 1 &&
+        ts.isCallExpression(child) &&
+        ts.isIdentifier(child.expression) &&
+        callableNames.has(child.expression.text)
+      ) {
+        return
+      }
       if (!SELECTOR_NODE_KINDS.has(child.kind)) {
         violations.push(`${where(node)}: ${ts.SyntaxKind[child.kind]} in the selector`)
       }
@@ -288,18 +329,23 @@ describe('canvas interaction subscriptions', () => {
     expect(valueExports(parse(readFileSync(STORE_CONTEXT, 'utf8'), STORE_CONTEXT))).toEqual(
       [
         'CanvasStoreProvider',
+        'useCanvasDocument',
         'useCanvasDocumentCommands',
         'useCanvasInteraction',
         'useCanvasInteractionCommands',
         'useCanvasSelection',
         'useCanvasSelectionCommands',
+        'useCanvasShown',
         'useCanvasUi',
         'useCanvasUiCommands',
         'useCanvasWorkspaceId',
+        'useCanvasWorktreeOperationCommands',
+        'useCanvasWorktreeOperations',
         'useReadCanvasDocument',
         'useReadCanvasInteraction',
         'useReadCanvasSelection',
         'useReadCanvasUi',
+        'useReadCanvasWorktreeOperationsForTests',
       ].sort(),
     )
   })
@@ -391,21 +437,233 @@ describe('canvas interaction subscriptions', () => {
   // renders. It may serve the `ui` and `selection` slices and nothing else, so a generic slice hook
   // added to the context (and used by a third leaf) fails here. The one `subscribe` call is the
   // arm B hook's.
-  it('the store context subscribes with useStore only to ui and selection, and with subscribe once', () => {
+  it('the store context subscribes with useStore only to ui, selection and the session operations, and with subscribe once', () => {
     const source = readFileSync(STORE_CONTEXT, 'utf8')
 
-    expect(source.match(/\buseStore\s*\(/g)).toHaveLength(2)
+    expect(source.match(/\buseStore\s*\(/g)).toHaveLength(3)
     expect(source.match(/\buseStore\(api, state => selector\(state\.(\w+)\)\)/g)).toEqual([
       'useStore(api, state => selector(state.ui))',
       'useStore(api, state => selector(state.selection))',
     ])
+    // The session's worktree operations are the third, and the only one outside the canvas store.
+    expect(source).toContain('useStore(useWorktreeOperationsStore().api, selector)')
     expect(source.match(/\.subscribe\s*\(/g)).toHaveLength(1)
-    expect(source).not.toMatch(/\buseSyncExternalStore\s*\(/)
+    // The one `useSyncExternalStore` is the document's subscription (S9 of #647).
+    expect(source.match(/\buseSyncExternalStore\s*\(/g)).toHaveLength(1)
     expect(source.match(/export function useCanvasInteraction</g)).toHaveLength(1)
   })
 })
 
 const INNER = 'src/contexts/workspace/presentation/renderer/components/WorkspaceCanvasInner.tsx'
+const DOCUMENT_SUBSCRIBERS = [
+  FLOW_HOST,
+  CANVAS_EFFECTS,
+  COLLAPSE_PROVIDER,
+  MINIMAP_DOCK,
+  DOCUMENT_NAVIGATION,
+  NODE_TYPES,
+  TASK_NODE_TYPE,
+].map(file => `${CANVAS_DIR}${file}`)
+
+// Decision 2 of S9 (#647): the document reaches the canvas by subscription, and the subscribers are
+// leaves: the flow host (the nodes and the Spaces it draws), `CanvasEffects` (the document
+// reactions), the collapse provider (the collapse read models) and the minimap dock (its flag),
+// and one hook, `useWorkspaceDocumentNavigation`, which the providers call: its two pruning effects
+// compare a navigation intent and a directory target with the nodes and the Spaces, and nothing
+// renders for a write unless the hook subscribes. The providers render for it and their children
+// are Inner's stable elements (`canvasProviders.renderCount.spec.tsx`). Inner and every other hook
+// read the document when they run (`useReadCanvasDocument`).
+describe('canvas document subscriptions', () => {
+  it('names useCanvasDocument only in the store context and the seven subscribers', () => {
+    const mentioning = trackedSourceFiles().filter(file => {
+      const text = readFileSync(file, 'utf8')
+      if (!text.includes('useCanvasDocument')) {
+        return false
+      }
+      let found = false
+      walk(parse(text, file), node => {
+        if (ts.isIdentifier(node) && node.text === 'useCanvasDocument') {
+          found = true
+        }
+      })
+      return found
+    })
+
+    // `useCanvasDocumentCommands` is another identifier; the files that name it are not listed.
+    expect(mentioning.sort()).toEqual([STORE_CONTEXT, ...DOCUMENT_SUBSCRIBERS].sort())
+  })
+
+  it('every subscriber passes a module-scope selector that returns a stored value or a primitive', () => {
+    const violations = DOCUMENT_SUBSCRIBERS.flatMap(file =>
+      selectorViolations(readFileSync(file, 'utf8'), file, 'useCanvasDocument'),
+    )
+    const calls = DOCUMENT_SUBSCRIBERS.reduce(
+      (count, file) =>
+        count + (readFileSync(file, 'utf8').match(/\buseCanvasDocument\(/g) ?? []).length,
+      0,
+    )
+
+    expect(calls).toBeGreaterThanOrEqual(DOCUMENT_SUBSCRIBERS.length)
+    expect(violations).toEqual([])
+  })
+
+  it('a selector that builds an object or an array is a violation', () => {
+    const header = "import { useCanvasDocument } from '../store/canvasStoreContext'\n"
+
+    expect(
+      selectorViolations(
+        `${header}const pick = (d) => ({ nodes: d.nodes, spaces: d.spaces })\nuseCanvasDocument(pick)`,
+        'source.tsx',
+        'useCanvasDocument',
+      ).length,
+    ).toBeGreaterThan(0)
+    expect(
+      selectorViolations(
+        `${header}const pick = (d) => d.nodes\nuseCanvasDocument(pick)`,
+        'source.tsx',
+        'useCanvasDocument',
+      ),
+    ).toEqual([])
+  })
+
+  // #810: a window subscribes to the one value it resolves from the Spaces (its mount, its working
+  // directory), so a Space write renders the windows whose value it changes and no other. The
+  // inputs (the node id, its data, the workspace path) travel as arguments of the one module-scope
+  // selector.
+  it('the folder, file and task windows each subscribe to the one value they resolve', () => {
+    const nodeTypes = readFileSync(`${CANVAS_DIR}${NODE_TYPES}`, 'utf8')
+    const task = readFileSync(`${CANVAS_DIR}${TASK_NODE_TYPE}`, 'utf8')
+
+    expect(nodeTypes.match(/\buseCanvasDocument\(/g)).toHaveLength(1)
+    expect(nodeTypes).toMatch(/\buseCanvasDocument\(selectFilesystemNodeMountId, id, data\)/)
+    expect(task.match(/\buseCanvasDocument\(/g)).toHaveLength(1)
+    expect(task).toMatch(/\buseCanvasDocument\(selectTaskWorkingDirectory, id, workspacePath\)/)
+    expect(nodeTypes + task).not.toMatch(/\buseReadCanvasDocument\b/)
+  })
+
+  describe('the selector check for a parameterised selector', () => {
+    const header =
+      "import { useCanvasDocument } from '../store/canvasStoreContext'\nimport { resolve } from './resolve'\nfunction local(a, b) { return a }\n"
+    const violations = (body: string, hook = 'useCanvasDocument') =>
+      selectorViolations(`${header}${body}`, 'source.tsx', hook).length
+
+    it('accepts the call of an import or of a module function with plain inputs', () => {
+      expect(
+        violations(
+          'const pick = (d, id, data) => resolve(id, data, d.spaces)\nuseCanvasDocument(pick, id, data)',
+        ),
+      ).toBe(0)
+      expect(
+        violations('const pick = (d, id) => local(d.spaces, id)\nuseCanvasDocument(pick, id)'),
+      ).toBe(0)
+    })
+
+    it.each([
+      [
+        'a method call',
+        'const pick = (d, id) => d.spaces.find(Boolean)\nuseCanvasDocument(pick, id)',
+      ],
+      ['an object result', 'const pick = (d, id) => ({ id })\nuseCanvasDocument(pick, id)'],
+      [
+        'an object argument',
+        'const pick = (d, id) => resolve({ id })\nuseCanvasDocument(pick, id)',
+      ],
+      [
+        'an arrow argument',
+        'const pick = (d, id) => resolve(() => id)\nuseCanvasDocument(pick, id)',
+      ],
+      ['an inline selector', 'useCanvasDocument((d, id) => resolve(d.spaces, id), id)'],
+      [
+        'an input that is built',
+        'const pick = (d, id) => resolve(d.spaces, id)\nuseCanvasDocument(pick, { id })',
+      ],
+      [
+        'a call of an unknown name',
+        'const pick = (d, id) => unknown(d.spaces, id)\nuseCanvasDocument(pick, id)',
+      ],
+      [
+        'a call in a selector without inputs, whose result is not a primitive by type',
+        'const pick = (d) => resolve(d.spaces)\nuseCanvasDocument(pick)',
+      ],
+    ])('rejects %s', (_name, body) => {
+      expect(violations(body)).toBeGreaterThan(0)
+    })
+
+    it('does not extend the allowance to another slice', () => {
+      expect(
+        selectorViolations(
+          "import { useCanvasInteraction } from '../store/canvasStoreContext'\nimport { resolve } from './resolve'\nconst pick = (d) => resolve(d.x)\nuseCanvasInteraction(pick)",
+          'source.tsx',
+          'useCanvasInteraction',
+        ).length,
+      ).toBeGreaterThan(0)
+    })
+  })
+
+  // Hooks read what they need when they run: a subscription in a hook or in Inner renders Inner and
+  // its 28 hooks for every document write, selection change or canvas resize.
+  it("the one exempt hook reads exactly React Flow's two selection flags, and only the selection sync leaf calls it", () => {
+    const hookFile = `${HOOKS_DIR}useNodesSelectionActive.ts`
+    const source = readFileSync(hookFile, 'utf8')
+
+    expect(source.match(/\buseStore\(/g)).toHaveLength(2)
+    expect(source).toContain('useStore(state => state.userSelectionActive)')
+    expect(source).toContain('useStore(state => state.nodesSelectionActive)')
+    expect(source).not.toMatch(/\buse(CanvasDocument|CanvasSelection|CanvasUi|CanvasInteraction)\(/)
+
+    const name = 'useWorkspaceCanvasNodesSelectionActive'
+    const mentioning = trackedSourceFiles().filter(file =>
+      new RegExp(`\\b${name}\\b`).test(readFileSync(file, 'utf8')),
+    )
+    expect(mentioning.sort()).toEqual(
+      [hookFile, `${HOOKS_DIR}index.ts`, `${CANVAS_DIR}${SELECTION_SYNC}`].sort(),
+    )
+    const callers = mentioning.filter(file =>
+      new RegExp(`\\b${name}\\(`).test(readFileSync(file, 'utf8')),
+    )
+    expect(callers.sort()).toEqual([hookFile, `${CANVAS_DIR}${SELECTION_SYNC}`].sort())
+  })
+
+  it('no hook under workspaceCanvas/hooks, and not WorkspaceCanvasInner, subscribes to the document, the selection, the ui slice or React Flow', () => {
+    const hooks = execFileSync('git', ['ls-files', HOOKS_DIR], { encoding: 'utf8' })
+      .split('\n')
+      .filter(file => /\.tsx?$/.test(file) && !/\.(spec|test)\./.test(file))
+    expect(hooks.length).toBeGreaterThan(80)
+
+    // `useNodesSelectionActive` is the one hook under `hooks/` that subscribes to React Flow's flags.
+    // The exemption is narrower than the file: the next row pins its two reads and its one caller,
+    // the selection sync leaf.
+    // `useWorkspaceDocumentNavigation` may subscribe to the document, and to nothing else: the row
+    // after this one pins its two subscriptions and its one caller.
+    const offenders = [...hooks, INNER]
+      .filter(file => !file.endsWith('hooks/useNodesSelectionActive.ts'))
+      .filter(file =>
+        (file.endsWith(`/${DOCUMENT_NAVIGATION}`)
+          ? /\buseCanvasSelection\(|\buseCanvasUi\(|\buseStore\(/
+          : /\buseCanvasDocument\(|\buseCanvasSelection\(|\buseCanvasUi\(|\buseStore\(/
+        ).test(readFileSync(file, 'utf8')),
+      )
+
+    expect(offenders).toEqual([])
+  })
+
+  // The hook subscribes for its pruning effects, and the providers are its one caller: the render
+  // it costs is the providers' own, and the contexts keep their identities (see the render-count row).
+  it('the document navigation hook subscribes to the nodes and the Spaces only, and only the providers call it', () => {
+    const hookFile = `${CANVAS_DIR}${DOCUMENT_NAVIGATION}`
+    const source = readFileSync(hookFile, 'utf8')
+
+    expect(source.match(/\buseCanvasDocument\(/g)).toHaveLength(2)
+    expect(source).toMatch(/\buseCanvasDocument\(selectNodes\)/)
+    expect(source).toMatch(/\buseCanvasDocument\(selectSpaces\)/)
+
+    const callers = trackedSourceFiles().filter(file =>
+      /\buseWorkspaceDocumentNavigation\(/.test(readFileSync(file, 'utf8')),
+    )
+    expect(callers.sort()).toEqual([hookFile, `${CANVAS_DIR}WorkspaceCanvasProviders.tsx`].sort())
+  })
+})
+
 // What reads React Flow's camera through a selector: the two named selectors, and anything built on
 // `transform` in the same file.
 const CAMERA_SELECTORS = new Set(['selectViewportZoom', 'selectViewportTransform'])
@@ -585,5 +843,140 @@ describe('canvas camera subscriptions', () => {
       expect(cameraSubscriptions(aliasedStore)).toHaveLength(1)
       expect(cameraSubscriptions(aliasedHook)).toHaveLength(1)
     })
+  })
+})
+
+// #821 item 4: the explorer, the worktree operations, the drop warning, collapse undo and the input
+// mode live in the `ui` slice, and the leaves that show them subscribe. The same contract as the
+// other slices applies: a hook does not subscribe (the first describe), and a leaf passes the one
+// module-scope selector of its name that returns a stored value or a primitive. A selector that
+// builds an object is never equal to the last one, and under `useStore` it loops.
+// Each subscriber and why it is one: a leaf that renders only for what it shows, or a larger
+// component that must subscribe because it derives props for children that are not memoized.
+const UI_SUBSCRIBER_REASONS: Record<string, string> = {
+  [CANVAS_EFFECTS]:
+    'renders nothing: it reads the pending focus and the explorer Space for its effects, so a change costs no paint',
+  [CANVAS_MENUS]: 'the two menus it shows (context, Space action) open and close in the slice',
+  [SPACE_OVERLAY]: 'the Space rename it shows (which Space, the draft) is the slice',
+  [COLLAPSE_PROVIDER]:
+    'builds the collapse context value, whose canUndoArrange reads the undo history; it re-renders the collapse leaves',
+  'view/WorkspaceCanvasWindows.tsx':
+    'the dialogs, the drop warning and the worktree windows are what it shows; it re-renders only itself',
+  'view/useCanvasMenuDismissals.ts':
+    'a leaf hook, called by the menus leaf: it listens only while a menu is open',
+  'view/WorkspaceSpaceQuickPreview.tsx':
+    'shows the preview and listens for its dismissal; it renders only itself',
+  'WorkspaceCanvasView.tsx':
+    'derives React Flow props from the explorer Space, the clipboard, the input mode and the capture flag (selectionOnDrag, panOnDrag, data attributes); it re-renders the view and its children that are not memoized, below Inner and the flow host',
+  'WorkspaceCanvasProviders.tsx':
+    'the document navigation context it provides depends on the explorer Space; it re-renders the providers and the subtree under them whose value changes',
+}
+const UI_SUBSCRIBERS = Object.keys(UI_SUBSCRIBER_REASONS).map(file => `${CANVAS_DIR}${file}`)
+
+// The worktree operations are written by flows that finish after a workspace switch, so the
+// session owns them (the rule of L1 in the fix round of #821) and their hook is its own.
+const OPERATIONS_SUBSCRIBER_REASONS: Record<string, string> = {
+  'view/WorkspaceCanvasWindows.tsx': 'shows one window per operation, and nothing else',
+  'WorkspaceCanvasView.tsx':
+    'derives the busy label of each Space from the operations; it re-renders the view, as for the other ui values it subscribes to',
+}
+const OPERATIONS_SUBSCRIBERS = Object.keys(OPERATIONS_SUBSCRIBER_REASONS).map(
+  file => `${CANVAS_DIR}${file}`,
+)
+
+describe('canvas ui subscriptions, selectors and callers', () => {
+  it('names useCanvasUi only in the store context and the nine leaves', () => {
+    const mentioning = trackedSourceFiles().filter(file => {
+      const text = readFileSync(file, 'utf8')
+      if (!text.includes('useCanvasUi')) {
+        return false
+      }
+      let found = false
+      walk(parse(text, file), node => {
+        if (ts.isIdentifier(node) && node.text === 'useCanvasUi') {
+          found = true
+        }
+      })
+      return found
+    })
+
+    expect(mentioning.sort()).toEqual([STORE_CONTEXT, ...UI_SUBSCRIBERS].sort())
+  })
+
+  it('gives every subscriber a reason', () => {
+    for (const reason of [
+      ...Object.values(UI_SUBSCRIBER_REASONS),
+      ...Object.values(OPERATIONS_SUBSCRIBER_REASONS),
+    ]) {
+      expect(reason.length).toBeGreaterThan(20)
+    }
+  })
+
+  it('names useCanvasWorktreeOperations only in the store context and the two leaves', () => {
+    const mentioning = trackedSourceFiles().filter(file => {
+      const text = readFileSync(file, 'utf8')
+      let found = false
+      if (text.includes('useCanvasWorktreeOperations')) {
+        walk(parse(text, file), node => {
+          if (ts.isIdentifier(node) && node.text === 'useCanvasWorktreeOperations') {
+            found = true
+          }
+        })
+      }
+      return found
+    })
+
+    expect(mentioning.sort()).toEqual([STORE_CONTEXT, ...OPERATIONS_SUBSCRIBERS].sort())
+  })
+
+  it('the operation subscribers pass a module-scope selector', () => {
+    const violations = OPERATIONS_SUBSCRIBERS.flatMap(file =>
+      selectorViolations(readFileSync(file, 'utf8'), file, 'useCanvasWorktreeOperations'),
+    )
+
+    expect(violations).toEqual([])
+    for (const file of OPERATIONS_SUBSCRIBERS) {
+      expect(readFileSync(file, 'utf8')).toMatch(
+        /\buseCanvasWorktreeOperations\(selectOperations\)/,
+      )
+    }
+  })
+
+  it('every leaf passes a module-scope selector made only of reads, comparisons and primitives', () => {
+    const violations = UI_SUBSCRIBERS.flatMap(file =>
+      selectorViolations(readFileSync(file, 'utf8'), file, 'useCanvasUi'),
+    )
+    const calls = UI_SUBSCRIBERS.reduce(
+      (count, file) => count + (readFileSync(file, 'utf8').match(/\buseCanvasUi\(/g) ?? []).length,
+      0,
+    )
+
+    expect(calls).toBeGreaterThan(UI_SUBSCRIBERS.length)
+    expect(violations).toEqual([])
+  })
+
+  it('a selector that builds an object or an array is a violation', () => {
+    const header = "import { useCanvasUi } from '../store/canvasStoreContext'\n"
+    const check = (body: string) =>
+      selectorViolations(`${header}${body}`, 'source.tsx', 'useCanvasUi').length
+
+    expect(
+      check('const pick = (ui) => ({ id: ui.explorerSpaceId })\nuseCanvasUi(pick)'),
+    ).toBeGreaterThan(0)
+    expect(check('const pick = (ui) => [ui.explorerSpaceId]\nuseCanvasUi(pick)')).toBeGreaterThan(0)
+    expect(check('useCanvasUi(ui => ui.explorerSpaceId)')).toBeGreaterThan(0)
+    expect(check('const pick = (ui) => ui.explorerSpaceId\nuseCanvasUi(pick)')).toBe(0)
+  })
+
+  it('the leaves of the explorer, the warning and the undo history read them by selector', () => {
+    const read = (file: string) => readFileSync(`${CANVAS_DIR}${file}`, 'utf8')
+
+    expect(read('view/WorkspaceSpaceQuickPreview.tsx')).toMatch(
+      /\buseCanvasUi\(selectQuickPreview\)/,
+    )
+    expect(read(COLLAPSE_PROVIDER)).toMatch(/\buseCanvasUi\(selectCollapseUndo\)/)
+    expect(read('view/WorkspaceCanvasWindows.tsx')).toMatch(
+      /\buseCanvasUi\(selectWorktreeMismatchDrop\)/,
+    )
   })
 })

@@ -1,6 +1,8 @@
 // The terminal emulator a presentation session keeps its authoritative screen in.
 // The session owns sequencing, revisions and geometry; the engine owns only
 // the emulated screen and how it is serialized for hydration.
+import type { TerminalWindowsPty } from '../../../shared/contracts/dto'
+
 export type TerminalPresentationBufferKind = 'normal' | 'alternate' | 'unknown'
 
 export interface TerminalPresentationEngine {
@@ -15,6 +17,8 @@ export interface TerminalPresentationEngine {
   // VT bytes that recreate the screen, scrollback and modes in a fresh xterm.
   serialize: () => string
   onTitleChange: (listener: (title: string) => void) => void
+  // The PTY host's ConPTY, once known. Only xterm parses differently for it.
+  setWindowsPty: (windowsPty: TerminalWindowsPty | null) => void
   dispose: () => void
 }
 
@@ -22,6 +26,7 @@ export type TerminalPresentationEngineOptions = {
   cols: number
   rows: number
   scrollback: number
+  windowsPty?: TerminalWindowsPty | null
 }
 
 export type TerminalPresentationEngineKind = 'xterm' | 'libghostty'

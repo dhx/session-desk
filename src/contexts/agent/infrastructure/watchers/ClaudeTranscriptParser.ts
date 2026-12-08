@@ -1,4 +1,8 @@
-import { isClaudeAuxiliaryUser } from '../../../../shared/runtime/agentHook/claudeTranscriptSemantics'
+import {
+  isClaudeAuxiliaryUser,
+  isClaudeCompactionSummary,
+  isClaudeTaskNotification,
+} from '../../../../shared/runtime/agentHook/claudeTranscriptSemantics'
 import { createHash } from 'node:crypto'
 import { claudePromptId } from '../../../../shared/runtime/agentHook/claudePromptEvidence'
 import {
@@ -14,7 +18,7 @@ export function parseClaudeTranscript(line: string): ClaudeTranscriptRecord | un
   } catch {
     return line.trimStart().startsWith('{') ? { kind: 'queue', operation: 'unknown' } : undefined
   }
-  if (!record || record.isSidechain === true) {
+  if (!record || record.isSidechain === true || isClaudeCompactionSummary(record)) {
     return undefined
   }
   if (record.type === 'queue-operation') {
@@ -37,6 +41,7 @@ export function parseClaudeTranscript(line: string): ClaudeTranscriptRecord | un
       kind: 'user',
       promptId,
       promptSource: typeof record.promptSource === 'string' ? record.promptSource : 'unknown',
+      ...(isClaudeTaskNotification(record) ? { taskNotification: true as const } : {}),
       ...(claudePromptId(record.uuid) ? { uuid: claudePromptId(record.uuid) } : {}),
     }
     if (auxiliary) {

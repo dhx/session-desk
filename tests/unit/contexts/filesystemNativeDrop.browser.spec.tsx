@@ -62,12 +62,8 @@ function setup() {
   })
   const params: Omit<FilesystemNodesParams, 'workspaceId'> = {
     workspacePath: '/project',
-    nodeStore: {
-      setNodes: vi.fn(),
-      updateCanvasDocument: vi.fn(),
-      createDocumentNode,
-      createFolderNode: vi.fn(() => null),
-    },
+    createDocumentNode,
+    createFolderNode: vi.fn(() => null),
     onShowMessage,
   }
   const hook = renderInCanvasDocument(() => useFilesystemNodes({ ...params, workspaceId: 'one' }), {

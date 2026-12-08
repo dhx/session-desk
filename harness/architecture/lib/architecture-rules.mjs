@@ -1,5 +1,6 @@
 import { assertArchitectureChecksConfig } from './architecture-config-validation.mjs'
 import { sqliteTransactionViolations } from './sqlite-transaction-rules.mjs'
+import { canvasHookChannelViolations } from './canvas-hook-channels.mjs'
 import { rendererBridgeViolations } from './renderer-bridge-rules.mjs'
 import {
   assertContextConfig,
@@ -7,6 +8,7 @@ import {
   findContextViolations,
 } from './context-rules.mjs'
 import { assertVariantConfig, findVariantViolations, loadVariantSets } from './variant-rules.mjs'
+import { blankNonCode } from './blank-non-code.mjs'
 import { statSync } from 'node:fs'
 import { readdir, readFile } from 'node:fs/promises'
 import { dirname, extname, join, resolve, relative } from 'node:path'
@@ -179,6 +181,19 @@ function createViolation(input) {
   }
 }
 
+function findCanvasHookChannelViolations({ root, config, files, relativeByAbsolute }) {
+  const block = config.checks?.canvasHookChannels
+  if (!block) {
+    return []
+  }
+  return canvasHookChannelViolations({
+    root,
+    config: block,
+    files: files.filter(file => matchesAnyPattern(relativeByAbsolute.get(file), block.scope)),
+    relativeOf: file => relativeByAbsolute.get(file),
+  })
+}
+
 function findRuntimeCycleViolations(edgesByFile, relativeByAbsolute, severity) {
   const graph = new Map()
   for (const [fromFile, edges] of edgesByFile) {
@@ -256,26 +271,37 @@ function findTextViolations(sourceByFile, relativeByAbsolute, config) {
   const violations = []
   for (const rule of config.checks?.forbiddenText ?? []) {
     const pattern = new RegExp(rule.pattern)
+    const globalPattern = new RegExp(rule.pattern, 'g')
     for (const [filePath, source] of sourceByFile) {
       const relativePath = relativeByAbsolute.get(filePath)
       if (matchesAnyPattern(relativePath, rule.allowedPatterns ?? [])) {
         continue
       }
+      const violation = (line, found) =>
+        createViolation({
+          ruleId: rule.id,
+          severity: rule.severity,
+          file: relativePath,
+          line,
+          found,
+          expected:
+            'Route this access through an explicit boundary adapter or add a documented allowlist path.',
+          message: 'Forbidden boundary global usage detected.',
+          doc: rule.doc,
+        })
+      if (rule.codeOnly === true) {
+        // On code only: comments and strings are blanked, and the pattern may span lines.
+        const code = blankNonCode(source, relativePath)
+        const lines = source.split(/\r?\n/)
+        for (const match of code.matchAll(globalPattern)) {
+          const line = code.slice(0, match.index).split(/\r?\n/).length
+          violations.push(violation(line, lines[line - 1].trim()))
+        }
+        continue
+      }
       source.split(/\r?\n/).forEach((line, index) => {
         if (pattern.test(line)) {
-          violations.push(
-            createViolation({
-              ruleId: rule.id,
-              severity: rule.severity,
-              file: relativePath,
-              line: index + 1,
-              found: line.trim(),
-              expected:
-                'Route this access through an explicit boundary adapter or add a documented allowlist path.',
-              message: 'Forbidden boundary global usage detected.',
-              doc: rule.doc,
-            }),
-          )
+          violations.push(violation(index + 1, line.trim()))
         }
       })
     }
@@ -440,6 +466,7 @@ export async function runArchitectureAudit(options = {}) {
       config.checks?.fileRuntimeCycles?.severity ?? 'error',
     ),
     ...findTextViolations(sourceByFile, relativeByAbsolute, config),
+    ...findCanvasHookChannelViolations({ root, config, files, relativeByAbsolute }),
   )
 
   violations.sort((left, right) => {

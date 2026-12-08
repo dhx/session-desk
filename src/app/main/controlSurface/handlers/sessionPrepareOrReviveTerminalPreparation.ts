@@ -1,5 +1,6 @@
 import type { PersistenceStore } from '../../../../platform/persistence/sqlite/PersistenceStore'
 import type { PreparedRuntimeNodeResult } from '../../../../shared/contracts/dto'
+import { OpenCoveAppError } from '../../../../shared/errors/appError'
 import { isRemoteNodeWorkerBinding } from '../../../../shared/types/nodeWorkerBinding'
 import type { ControlSurface } from '../controlSurface'
 import type { ControlSurfaceContext } from '../types'
@@ -16,7 +17,7 @@ import {
   type NormalizedPersistedSpace,
   type NormalizedPersistedWorkspace,
 } from './sessionPrepareOrReviveShared'
-import { DEFAULT_PTY_COLS, DEFAULT_PTY_ROWS } from './sessionPrepareOrReviveGeometry'
+import { resolveNodeInitialPtyGeometry } from './sessionPrepareOrReviveGeometry'
 import {
   resolvePrepareOrReviveLaunchContext,
   spawnFallbackTerminal,
@@ -31,13 +32,11 @@ export async function prepareTerminalNode(options: {
   workspace: NormalizedPersistedWorkspace
   node: NormalizedPersistedNode
   space: NormalizedPersistedSpace | null
+  settings: Parameters<typeof resolveNodeInitialPtyGeometry>[1]
 }): Promise<PreparedRuntimeNodeResult> {
   const cwd = resolveTerminalRecoveryCwd(options.node, options.workspace.path)
-  const spawnGeometry = options.node.terminalGeometry ?? {
-    cols: DEFAULT_PTY_COLS,
-    rows: DEFAULT_PTY_ROWS,
-  }
-  const preparedTerminalGeometry = options.node.terminalGeometry ?? null
+  // The prepare result reports exactly this size, so xterm starts in agreement with the PTY (#905).
+  const spawnGeometry = resolveNodeInitialPtyGeometry(options.node, options.settings)
   const scrollback = await resolvePreparedScrollback({ store: options.store, node: options.node })
   const launchContext = await resolvePrepareOrReviveLaunchContext({
     controlSurface: options.controlSurface,
@@ -47,6 +46,29 @@ export async function prepareTerminalNode(options: {
     space: options.space,
     cwd,
   })
+  if (launchContext.resolution === 'outside_mount') {
+    // The Worker may be fine: reconnecting cannot help, so no Worker binding is written, nothing
+    // starts, and the window says why (no Retry).
+    return toPreparedNodeResult(options.node, {
+      recoveryState: 'fallback_terminal',
+      sessionId: '',
+      isLiveSessionReattach: false,
+      profileId: resolveNodeProfileId(options.node),
+      runtimeKind: resolveNodeRuntimeKind(options.node),
+      status: null,
+      startedAt: null,
+      endedAt: null,
+      exitCode: null,
+      lastError: null,
+      recoveryIssue: 'space_outside_worker_mount',
+      scrollback,
+      terminalGeometry: options.node.terminalGeometry,
+      workerBinding: options.node.workerBinding,
+      executionDirectory: normalizeOptionalString(options.node.executionDirectory),
+      expectedDirectory: normalizeOptionalString(options.node.expectedDirectory),
+      agent: null,
+    })
+  }
   if (launchContext.resolution === 'unresolved_remote') {
     return toPreparedNodeResult(options.node, {
       recoveryState: 'fallback_terminal',
@@ -99,7 +121,7 @@ export async function prepareTerminalNode(options: {
       exitCode: null,
       lastError: null,
       scrollback,
-      terminalGeometry: preparedTerminalGeometry,
+      terminalGeometry: spawnGeometry,
       workerBinding: spawned.workerBinding,
       executionDirectory: spawned.cwd,
       expectedDirectory: spawned.cwd,
@@ -107,6 +129,12 @@ export async function prepareTerminalNode(options: {
     })
   } catch (error) {
     const remoteUnavailable = isRemoteNodeWorkerBinding(launchContext.workerBinding)
+    // An unapproved folder is a state to act on, not a launch failure to log: the window offers
+    // Approve folder and Retry, and the node starts once the folder is approved (#427).
+    const approvedPathRequired =
+      !remoteUnavailable &&
+      error instanceof OpenCoveAppError &&
+      error.code === 'common.approved_path_required'
     return toPreparedNodeResult(options.node, {
       recoveryState: remoteUnavailable ? 'fallback_terminal' : 'restarted',
       sessionId: '',
@@ -117,12 +145,22 @@ export async function prepareTerminalNode(options: {
       startedAt: null,
       endedAt: null,
       exitCode: null,
-      lastError: remoteUnavailable ? null : formatRecoverableError('Terminal launch failed', error),
-      recoveryIssue: remoteUnavailable ? 'remote_worker_unavailable' : null,
+      lastError:
+        remoteUnavailable || approvedPathRequired
+          ? null
+          : formatRecoverableError('Terminal launch failed', error),
+      recoveryIssue: remoteUnavailable
+        ? 'remote_worker_unavailable'
+        : approvedPathRequired
+          ? 'approved_path_required'
+          : null,
       scrollback,
       terminalGeometry: options.node.terminalGeometry,
       workerBinding: launchContext.workerBinding,
-      executionDirectory: normalizeOptionalString(options.node.executionDirectory),
+      // The refused folder is named so the window shows, and approves, exactly it.
+      executionDirectory: approvedPathRequired
+        ? launchContext.workingDirectory
+        : normalizeOptionalString(options.node.executionDirectory),
       expectedDirectory: normalizeOptionalString(options.node.expectedDirectory),
       agent: null,
     })

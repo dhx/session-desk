@@ -3,11 +3,11 @@
 exports[`documents named-window commands offline: "agent" 1`] = `
 "Usage: opencove agent stop --node <id> [options]
 
-Stop the agent session bound to a canvas node
+Close an agent window
 
-Stop an agent window, or a terminal that still hosts a live observed agent, while keeping the canvas node. A terminal’s entire session stops, including its shell. An exited agent is a no-op even if its shell is still running. Plain terminals are refused; use session kill --session <id> to stop a shell session. Remote targets are refused before dispatch because safe agent-only stopping is not supported there yet.
+Close an agent window, the same as Close in the app: the node and its process end and the next start does not resume it. Its replies stay readable by full node ID, each for 30 days after it was recorded (opencove agent read --node <id>). Terminals are refused: closing a terminal also ends its shell, so run opencove node delete --node <id> to do that on purpose.
 
-Returns {nodeId, sessionId, stopped: true} when the stop is requested. An already-exited session returns stopped: false and reason: not_running (exit 0). A changed node/session binding refuses the stop (exit 2); inspect the node again before deciding what to stop. Stopping never sends terminal input.
+Returns {nodeId, sessionId, closed: true, runtimeCleanup: {attempted, ok}}. An agent that already exited is closed too. If the process could not be confirmed stopped, a notice goes to stderr and the exit code stays 0, because the window is gone. Close only agents you started or were asked to close; read their reply first if you need it. Stopping never sends terminal input.
 
 Options:
   --node <id>         Select a canvas node by its ID; also accepts @self, @parent, an exact name or a unique ID prefix (6+ characters) (required)
@@ -15,11 +15,11 @@ Options:
   --project <id>      Narrow target lookup to a project; also accepts @self, an exact name or a unique ID prefix (6+ characters)
 
 Table output (-o table): not supported.
-Projectable fields: nodeId, sessionId, stopped, reason
+Projectable fields: nodeId, sessionId, closed, runtimeCleanup, runtimeCleanup.attempted, runtimeCleanup.ok
 
 Projection example:
   opencove agent stop --node '<id>' --fields nodeId
-  {"nodeId":"node-123","sessionId":"session-123","stopped":true}
+  {"nodeId":"node-123","sessionId":"session-123","closed":true,"runtimeCleanup":{"attempted":true,"ok":true}}
 
 Examples:
   opencove agent stop --node "Lead"
@@ -43,7 +43,7 @@ Options:
   --project <id>      Narrow target lookup to a project; also accepts @self, an exact name or a unique ID prefix (6+ characters)
 
 Table output (-o table): not supported.
-Projectable fields: id, kind, title, projectId, spaceId, frame, frame.x, frame.y, frame.width, frame.height, status, sessionId, data, data.kind, data.provider, data.prompt, data.model, data.effectiveModel, data.executionDirectory, data.expectedDirectory, data.taskId
+Projectable fields: id, kind, title, projectId, spaceId, frame, frame.x, frame.y, frame.width, frame.height, status, sessionId, exitCode, endedAt, data, data.kind, data.provider, data.prompt, data.model, data.effectiveModel, data.executionDirectory, data.expectedDirectory, data.taskId
 
 Projection example:
   opencove node update agent --node '<id>' --fields id,title
@@ -72,7 +72,7 @@ Options:
   --project <id>      Narrow target lookup to a project; also accepts @self, an exact name or a unique ID prefix (6+ characters)
 
 Table output (-o table): not supported.
-Projectable fields: id, kind, title, projectId, spaceId, frame, frame.x, frame.y, frame.width, frame.height, status, sessionId, data, data.kind, data.profileId, data.runtimeKind, data.executionDirectory, data.expectedDirectory
+Projectable fields: id, kind, title, projectId, spaceId, frame, frame.x, frame.y, frame.width, frame.height, status, sessionId, exitCode, endedAt, data, data.kind, data.profileId, data.runtimeKind, data.executionDirectory, data.expectedDirectory
 
 Projection example:
   opencove node update terminal --node '<id>' --fields id,title
@@ -177,7 +177,7 @@ exports[`error golden texts (TTY=false) 1`] = `
 {
   "missing required option": "{"error":{"code":"cli.usage","retryable":false,"message":"Missing required option --space (or another target space option) for \\"opencove node create note\\".","hint":"Choose a Space, or add --root-canvas to create outside every Space."}}
 ",
-  "not running": "{"error":{"code":"context.unreachable","retryable":false,"message":"OpenCove is not running for this profile.","hint":"Start the OpenCove app, or run \\"opencove worker start\\". Use --user-data <dir> to target another profile.","details":{"profiles":["/tmp/opencove-test/profile-a","/tmp/opencove-test/profile-b"]}}}
+  "not running": "{"error":{"code":"context.unreachable","retryable":false,"message":"OpenCove is not running for profile /tmp/opencove-test/profile-a.","hint":"Start the OpenCove app, or run \\"opencove worker start\\". Use --user-data <dir> to target another profile.","details":{"profiles":["/tmp/opencove-test/profile-a"],"running":[]}}}
 ",
   "unknown command": "{"error":{"code":"cli.usage","retryable":false,"message":"Unknown command \\"nodes list\\" for opencove.","hint":"Did you mean node list? Run \\"opencove --help\\" to see its commands."}}
 ",
@@ -191,8 +191,8 @@ exports[`error golden texts (TTY=true) 1`] = `
   "missing required option": "error[cli.usage]: Missing required option --space (or another target space option) for "opencove node create note".
   hint: Choose a Space, or add --root-canvas to create outside every Space.
 ",
-  "not running": "error[context.unreachable]: OpenCove is not running for this profile.
-  searched profiles: /tmp/opencove-test/profile-a, /tmp/opencove-test/profile-b
+  "not running": "error[context.unreachable]: OpenCove is not running for profile /tmp/opencove-test/profile-a.
+  searched profiles: /tmp/opencove-test/profile-a
   hint: Start the OpenCove app, or run "opencove worker start". Use --user-data <dir> to target another profile.
 ",
   "unknown command": "error[cli.usage]: Unknown command "nodes list" for opencove.
@@ -208,7 +208,7 @@ exports[`lists real agent subcommands offline 1`] = `
 "Usage: opencove agent <command> [options]
 
 Commands:
-  stop             Stop the agent session bound to a canvas node
+  stop             Close an agent window
   delivery         Check retained delivery evidence; never resends input
   history <clear>  History canvas targets
   list             List live agent run states and node titles
@@ -400,7 +400,7 @@ Options:
   --project <id>  Narrow target lookup to a project; also accepts @self, an exact name or a unique ID prefix (6+ characters)
 
 Table output (-o table): not supported.
-Projectable fields: id, name, directoryPath, targetMountId, parentSpaceId, boundary, rect, rect.x, rect.y, rect.width, rect.height, sortOrder, nodeIds, nodes, projectId, nodeCount, nodes.id, nodes.kind, nodes.title, nodes.projectId, nodes.spaceId, nodes.frame, nodes.frame.x, nodes.frame.y, nodes.frame.width, nodes.frame.height, nodes.status, nodes.sessionId, nodes.sessionStatus, nodes.agentState, nodes.agentState.state, nodes.agentState.quality, nodes.agentState.turnId, nodes.taskNodeId, nodes.data, nodes.data.kind, nodes.data.status, nodes.data.priority, nodes.data.requirement, nodes.data.tags, nodes.data.url, nodes.data.linkedAgentNodeId
+Projectable fields: id, name, directoryPath, targetMountId, parentSpaceId, boundary, rect, rect.x, rect.y, rect.width, rect.height, sortOrder, nodeIds, nodes, projectId, nodeCount, nodes.id, nodes.kind, nodes.title, nodes.projectId, nodes.spaceId, nodes.frame, nodes.frame.x, nodes.frame.y, nodes.frame.width, nodes.frame.height, nodes.status, nodes.sessionId, nodes.exitCode, nodes.endedAt, nodes.sessionStatus, nodes.agentState, nodes.agentState.state, nodes.agentState.quality, nodes.agentState.turnId, nodes.taskNodeId, nodes.data, nodes.data.kind, nodes.data.status, nodes.data.priority, nodes.data.requirement, nodes.data.tags, nodes.data.url, nodes.data.linkedAgentNodeId
 
 Projection example:
   opencove space get --space s --fields id,nodes
