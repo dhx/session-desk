@@ -10,6 +10,11 @@ allowBuilds:
   electron-winstaller: false
   esbuild: false
   node-pty: true
+  # Session Desk (voice): their scripts never ran under pnpm 9 either. onnxruntime-node and sharp
+  # ship their binaries in the package or in optional packages; protobufjs only prints a notice.
+  onnxruntime-node: false
+  protobufjs: false
+  sharp: false
 
 overrides:
   '@electron/rebuild': 4.0.4
