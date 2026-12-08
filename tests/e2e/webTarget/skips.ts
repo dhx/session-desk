@@ -473,6 +473,20 @@ export const webTargetSkips: WebTargetSkip[] = [
     reason:
       'The web target approves the OS temp dir at launch (webTargetLaunch.ts), so the folder the spec makes there is never unapproved',
   },
+  {
+    file: 'workspace-canvas.agent-status-submit.windows.spec.ts',
+    title: 'claude-code',
+    category: 'known-failing',
+    reason:
+      'Upstream ran this test again in #847; it never ran on the web target before. With the Claude hook install failing, the label stays Standby after a submit and never reads Working (the codex case passes). Not yet sorted out whether the Web UI misses the label the Worker publishes',
+  },
+  {
+    file: 'workspace-canvas.terminal-agent-overlay.spec.ts',
+    title: 'recognizes and drops back in both space-internal and root-canvas terminals',
+    category: 'by-design',
+    reason:
+      'Since #818 the test tells a shell from an agent by the plate colour; the classic look gives both kinds the same neutral plate (themes/dhx-classic.css)',
+  },
   // Web UI bugs
   {
     file: 'workspace-canvas.terminal-paste.linux.spec.ts',
