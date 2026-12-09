@@ -23,6 +23,7 @@ import {
   useReadCanvasInteraction,
   useReadCanvasSelection,
 } from '../../../store/canvasStoreContext'
+import { liveNodeIds } from '../../../utils/canvasLiveNodes'
 import { useCanvasNodeWriter } from './useCanvasNodeWriter'
 
 interface UseSpaceDragParams {
@@ -124,11 +125,12 @@ export function useWorkspaceCanvasSpaceDrag({ workspaceId, reactFlow }: UseSpace
         dx,
         dy,
         readDocument,
+        heldNodeIds: liveNodeIds(readInteraction().liveNodes),
         publishLiveNodes,
         setSpaceDragFramePreview,
       })
     },
-    [publishLiveNodes, readDocument, setSpaceDragFramePreview],
+    [publishLiveNodes, readDocument, readInteraction, setSpaceDragFramePreview],
   )
 
   const cancelScheduledSpaceDragPreview = useCallback(() => {
@@ -183,13 +185,14 @@ export function useWorkspaceCanvasSpaceDrag({ workspaceId, reactFlow }: UseSpace
         dragState,
         dx,
         dy,
+        heldNodeIds: liveNodeIds(readInteraction().liveNodes),
         resolveResizedRect: resolveResizedSpaceRect,
         updateCanvasDocument,
         endLiveNodes,
         setSpaceDragFramePreview,
       })
     },
-    [endLiveNodes, setSpaceDragFramePreview, updateCanvasDocument],
+    [endLiveNodes, readInteraction, setSpaceDragFramePreview, updateCanvasDocument],
   )
 
   const applySpaceClickSelection = useCallback(
@@ -202,20 +205,18 @@ export function useWorkspaceCanvasSpaceDrag({ workspaceId, reactFlow }: UseSpace
           ? currentSelectedSpaceIds.filter(selectedSpaceId => selectedSpaceId !== spaceId)
           : [...currentSelectedSpaceIds, spaceId]
 
-        selection.setSpaceIds(nextSelectedSpaceIds)
         const hasSelectedNodes = readSelection().nodeIds.length > 0
         const hasAnySelection = hasSelectedNodes || nextSelectedSpaceIds.length > 0
+        selection.setSpaceIds(nextSelectedSpaceIds, { dragSurfaceMode: hasAnySelection })
         reactFlowStore.setState({
           nodesSelectionActive: hasSelectedNodes,
-          coveDragSurfaceSelectionMode: hasAnySelection,
         } as unknown as Parameters<typeof reactFlowStore.setState>[0])
         return
       }
 
-      selection.select({ nodeIds: [], spaceIds: [spaceId] })
+      selection.select({ nodeIds: [], spaceIds: [spaceId], dragSurfaceMode: false })
       reactFlowStore.setState({
         nodesSelectionActive: false,
-        coveDragSurfaceSelectionMode: false,
       } as unknown as Parameters<typeof reactFlowStore.setState>[0])
     },
     [reactFlowStore, readSelection, selection],

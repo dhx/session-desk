@@ -1,7 +1,12 @@
 import type { TerminalPresentationEngine } from './TerminalPresentationEngine'
 import { createTerminalPresentationEngine } from './createTerminalPresentationEngine'
 import type { PresentationSnapshotTerminalResult } from '../../../shared/contracts/dto'
-import type { TerminalCanonicalPtyGeometry } from '../../../shared/contracts/dto'
+import type {
+  TerminalCanonicalPtyGeometry,
+  TerminalWindowsPty,
+} from '../../../shared/contracts/dto'
+import { TERMINAL_SCROLLBACK_LINES } from '../../../shared/terminal/xtermParser'
+import { resolveRuntimeWindowsPty } from './runtimeWindowsPty'
 
 import { createTerminalInputModeReplay } from '../../../shared/terminal/terminalInputModeReplay'
 
@@ -41,21 +46,27 @@ export class TerminalPresentationSession {
   private cols: number
   private rows: number
   private geometryRevision: number | null = null
+  private windowsPty: TerminalWindowsPty | null
 
   public constructor(options: {
     sessionId: string
     cols?: number
     rows?: number
     engine?: TerminalPresentationEngine
+    /** Defaults to this machine's ConPTY, so the mirror parses as the renderer on the same PTY does. */
+    windowsPty?: TerminalWindowsPty | null
   }) {
     this.sessionId = options.sessionId
+    this.windowsPty =
+      options.windowsPty === undefined ? resolveRuntimeWindowsPty() : options.windowsPty
 
     this.terminal =
       options.engine ??
       createTerminalPresentationEngine({
         cols: normalizePositiveInt(options.cols ?? DEFAULT_COLS, DEFAULT_COLS),
         rows: normalizePositiveInt(options.rows ?? DEFAULT_ROWS, DEFAULT_ROWS),
-        scrollback: 5_000,
+        scrollback: TERMINAL_SCROLLBACK_LINES,
+        windowsPty: this.windowsPty,
       })
     this.cols = this.terminal.cols
     this.rows = this.terminal.rows
@@ -64,6 +75,16 @@ export class TerminalPresentationSession {
       this.title = title.length > 0 ? title : null
       this.presentationRevision += 1
     })
+  }
+
+  public getWindowsPty(): TerminalWindowsPty | null {
+    return this.windowsPty
+  }
+
+  /** For a PTY whose host is another machine, once that machine has said which ConPTY it runs. */
+  public setWindowsPty(windowsPty: TerminalWindowsPty | null): void {
+    this.windowsPty = windowsPty
+    this.terminal.setWindowsPty(windowsPty)
   }
 
   private enqueue(operation: () => void | Promise<void>): Promise<void> {
@@ -261,6 +282,7 @@ export class TerminalPresentationSession {
           this.terminal.kind === 'xterm'
             ? this.terminal.serialize()
             : this.terminal.serialize() + this.inputModes.snapshot(),
+        windowsPty: this.windowsPty,
       }
     })
     if (!snapshot) {

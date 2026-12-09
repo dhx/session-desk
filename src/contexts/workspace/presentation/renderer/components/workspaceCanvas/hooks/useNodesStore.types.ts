@@ -37,9 +37,7 @@ export interface CreateNoteNodeOptions {
 export interface UseWorkspaceCanvasNodesStoreParams {
   workspaceId: string
   workspacePath: string
-  nodes: Node<TerminalNodeData>[]
   onShowMessage?: ShowWorkspaceCanvasMessage
-  onNodeCreated?: (nodeId: string) => void
   standardWindowSizeBucket: StandardWindowSizeBucket
   browserDefaultMode: BrowserMode
   readAgentSettings: WorkspaceCanvasProps['readAgentSettings']
@@ -81,8 +79,6 @@ export type UpdateCanvasDocument = (
 ) => void
 
 export interface UseWorkspaceCanvasNodesStoreResult {
-  pendingScrollbackByNodeRef: React.MutableRefObject<Map<string, string>>
-  isNodeDraggingRef: React.MutableRefObject<boolean>
   bumpAgentLaunchToken: (nodeId: string) => number
   clearAgentLaunchToken: (nodeId: string) => void
   isAgentLaunchTokenCurrent: (nodeId: string, token: number) => boolean

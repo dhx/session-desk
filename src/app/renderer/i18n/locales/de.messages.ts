@@ -36,6 +36,8 @@ export const deMessages = {
     'Die Starteinstellungen enthalten ein Nullzeichen. Entferne Nullzeichen und versuche es erneut.',
   wslArgumentsUnsupported:
     'WSL kann diese Starteinstellungen nicht verwenden. Wähle einen Distributionsnamen ohne Leerzeichen oder Anführungszeichen und Pfade ohne Anführungszeichen.',
+  spaceOutsideWorkerMount:
+    'Der Ordner dieses Space liegt außerhalb des Mounts des Workers, deshalb können Terminals und Agents darin nicht starten. Füge auf dem Worker einen Mount dafür hinzu oder verschiebe den Space in einen gemounteten Ordner.',
   invalidSpawnEnvironment:
     'Die Startumgebung enthält ein Nullzeichen. Entferne Nullzeichen aus Namen und Werten der Umgebungsvariablen und versuche es erneut.',
   initialPromptUnsupported:
@@ -162,6 +164,15 @@ export const deMessages = {
   projectNoLocalLocationToOpen: 'Dieses Projekt hat keinen lokalen Ort zum Öffnen.',
   projectOpenInFileManagerFailed:
     'Das Projekt konnte nicht im Dateimanager geöffnet werden: {{message}}',
+  openTargetFailed: '{{name}} konnte nicht gestartet werden: {{reason}}',
+  openTargetFailure: {
+    program_not_found: 'Programm nicht gefunden',
+    permission_denied: 'Zugriff verweigert',
+    unsupported_program: 'verwende die .exe des Programms',
+    relative_program: 'verwende einen vollständigen Pfad oder einen Befehlsnamen',
+    no_match: 'keine passende Datei',
+    start_failed: 'es konnte nicht starten',
+  },
   mountListFailed: 'Mounts konnten nicht geladen werden: {{message}}',
   canvasImageUnsupportedType:
     'Nicht unterstützter Bildtyp. Verwende PNG, JPEG, WebP, GIF oder AVIF.',

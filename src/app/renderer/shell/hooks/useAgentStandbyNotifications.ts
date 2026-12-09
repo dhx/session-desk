@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import { useTranslation } from '@app/renderer/i18n'
 import type { AgentStandbyNotification } from '../utils/agentStandbyNotification'
 import type { WorkspaceState } from '@contexts/workspace/presentation/renderer/types'
@@ -118,7 +118,6 @@ export function useAgentStandbyNotifications(): {
 } {
   const { t } = useTranslation()
   const platform = window.opencoveApi?.meta?.platform
-  const workspaces = useAppStore(state => state.workspaces)
   const settings = useAppStore(state => state.agentSettings)
   const isStandbyBannerEnabled = settings.standbyBannerEnabled
   const isAnyChannelEnabled =
@@ -131,11 +130,9 @@ export function useAgentStandbyNotifications(): {
   const notifications = useAgentAttentionStore(state => state.notifications)
   const setNotifications = useAgentAttentionStore(state => state.setNotifications)
   const dismiss = useAgentAttentionStore(state => state.dismiss)
-  const workspacesById = useMemo(() => {
-    return new Map(workspaces.map(workspace => [workspace.id, workspace]))
-  }, [workspaces])
 
   const systemTargetsRef = useRef(new Map<string, AgentNotificationTarget>())
+  const routerRef = useRef<AgentAttentionRouter<AgentStandbyNotification> | null>(null)
   // The router outlives renders; it reads the latest switches and effect handler through refs.
   const settingsRef = useRef(settings)
   const emit = useCallback(
@@ -180,6 +177,12 @@ export function useAgentStandbyNotifications(): {
               id: effect.id,
               replacesId: effect.replacesId,
             })
+            .then(result => {
+              // A notification the OS could not show (an unsigned macOS app): the card tells the user.
+              if (result?.failed) {
+                routerRef.current?.systemFailed(effect.items)
+              }
+            })
             .catch(() => undefined)
         }
       }
@@ -192,7 +195,6 @@ export function useAgentStandbyNotifications(): {
     emitRef.current = emit
   }, [emit, settings])
 
-  const routerRef = useRef<AgentAttentionRouter<AgentStandbyNotification> | null>(null)
   useEffect(() => {
     const router = createAgentAttentionRouter<AgentStandbyNotification>({
       channels: () => ({
@@ -209,37 +211,37 @@ export function useAgentStandbyNotifications(): {
     }
   }, [])
 
-  const publishAgentEnteredStandby = useCallback(
-    (payload: AgentStandbyNotificationPayload) => {
-      // Session Desk: voice reads the boss's reply aloud; a card too would announce it twice.
-      const voice = settingsRef.current.voice
-      if (voice.enabled && voice.speakReplies && payload.nodeId === voice.bossNodeId) {
-        return
-      }
-      const workspace = workspacesById.get(payload.workspaceId) ?? null
-      const space = resolveOwningSpace(workspace, payload.nodeId, payload.taskId)
-      routerRef.current?.needsYou({
-        kind: 'agent-standby',
-        id: payload.sessionId,
-        sessionId: payload.sessionId,
-        workspaceId: payload.workspaceId,
-        workspaceName: payload.workspaceName,
-        workspacePath: payload.workspacePath,
-        nodeId: payload.nodeId,
-        title: payload.title,
-        taskId: payload.taskId,
-        taskTitle: resolveTaskTitle(workspace, payload.taskId),
-        spaceId: space?.id ?? null,
-        spaceName: space?.name ?? null,
-        spaceDirectoryPath: space?.directoryPath ?? null,
-        executionDirectory: payload.executionDirectory,
-        gitContext: null,
-        pullRequest: null,
-        createdAt: Date.now(),
-      })
-    },
-    [workspacesById],
-  )
+  const publishAgentEnteredStandby = useCallback((payload: AgentStandbyNotificationPayload) => {
+    // Session Desk: voice reads the boss's reply aloud; a card too would announce it twice.
+    const voice = settingsRef.current.voice
+    if (voice.enabled && voice.speakReplies && payload.nodeId === voice.bossNodeId) {
+      return
+    }
+    // Read when the Agent enters standby: the notification names the project as it is then.
+    const workspace =
+      useAppStore.getState().workspaces.find(candidate => candidate.id === payload.workspaceId) ??
+      null
+    const space = resolveOwningSpace(workspace, payload.nodeId, payload.taskId)
+    routerRef.current?.needsYou({
+      kind: 'agent-standby',
+      id: payload.sessionId,
+      sessionId: payload.sessionId,
+      workspaceId: payload.workspaceId,
+      workspaceName: payload.workspaceName,
+      workspacePath: payload.workspacePath,
+      nodeId: payload.nodeId,
+      title: payload.title,
+      taskId: payload.taskId,
+      taskTitle: resolveTaskTitle(workspace, payload.taskId),
+      spaceId: space?.id ?? null,
+      spaceName: space?.name ?? null,
+      spaceDirectoryPath: space?.directoryPath ?? null,
+      executionDirectory: payload.executionDirectory,
+      gitContext: null,
+      pullRequest: null,
+      createdAt: Date.now(),
+    })
+  }, [])
 
   const { deferUntilTitleReady: handleAgentEnteredStandby, cancelPendingTitle } =
     useAgentStandbyNotificationTitleGate({

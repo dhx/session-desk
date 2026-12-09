@@ -386,7 +386,9 @@ export function registerTopologyHandlers(
 
   registerOperation(controlSurface, mountCreateOperation, {
     handle: async (_ctx, payload) => {
-      if (payload.endpointId === 'local') {
+      if (payload.approve === false) {
+        // Automatic mount repair: re-create the mount, approve nothing (#889).
+      } else if (payload.endpointId === 'local') {
         if (deps.userDataPath !== undefined) {
           await assertApprovableWorkspaceRoot(payload.rootPath, {
             operationId: 'mount.create',

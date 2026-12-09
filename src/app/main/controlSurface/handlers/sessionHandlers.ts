@@ -14,7 +14,10 @@ import type { ControlSurface } from '../controlSurface'
 import type { PersistenceStore } from '../../../../platform/persistence/sqlite/PersistenceStore'
 import type { ApprovedWorkspaceStore } from '../../../../contexts/workspace/infrastructure/approval/ApprovedWorkspaceStore'
 import { createAppError } from '../../../../shared/errors/appError'
-import { publicTerminalSpawnError } from '../../../../shared/errors/terminalSpawnError'
+import {
+  createTerminalSpawnApplicationError,
+  publicTerminalSpawnError,
+} from '../../../../shared/errors/terminalSpawnError'
 import { toFileUri } from '../../../../contexts/filesystem/domain'
 import type { AgentProviderRegistry } from '../../../../contexts/agent/application/services/AgentProviderRegistry'
 import { captureGeminiSessionDiscoveryCursor } from '../../../../contexts/agent/infrastructure/cli/AgentSessionLocatorProviders'
@@ -73,7 +76,12 @@ export function registerSessionHandlers(
     ptyRuntime: MultiEndpointPtyRuntime
     ptyStreamHub: PtyStreamHub
     topology: WorkerTopologyStore
-    restoreTerminalSession?: (input: { nodeId: string; sessionId: string }) => Promise<boolean>
+    restoreTerminalSession?: (input: {
+      nodeId: string
+      sessionId: string
+      /** Size to register when neither a remote snapshot nor a checkpoint has one (#905). */
+      fallbackGeometry: { cols: number; rows: number }
+    }) => Promise<boolean>
     terminalSpawnAdmission: TerminalSpawnAdmission
     terminalRecoverySpawnAdmission: TerminalRecoverySpawnAdmission
     cleanupUnreferencedSession?: (id: string) => Promise<boolean>
@@ -136,6 +144,10 @@ export function registerSessionHandlers(
           workspacePath: resolvedSpace.workspacePath,
           mounts: (await deps.topology.listMounts({ projectId: resolvedSpace.projectId })).mounts,
         })
+        // Before any approval check or spawn: a Worker's folder is never started on this computer.
+        if (!mountContext.withinMount) {
+          throw createTerminalSpawnApplicationError('space_outside_worker_mount')
+        }
 
         if (mountContext.mount) {
           const cwdUri =

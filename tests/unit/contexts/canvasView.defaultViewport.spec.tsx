@@ -2,6 +2,10 @@ import React from 'react'
 import { act } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { DEFAULT_AGENT_SETTINGS } from '../../../src/contexts/settings/domain/agentSettings'
+import {
+  CanvasCommandsProvider,
+  createCanvasCommandsStub,
+} from '../../support/canvasCommandsHarness'
 import { WorkspaceCanvasView } from '../../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/WorkspaceCanvasView'
 import {
   renderWithCanvasStore,
@@ -160,9 +164,7 @@ function createBaseProps(
 
   return {
     workspaceId: CANVAS_STORE_TEST_WORKSPACE_ID,
-    isCanvasWheelGestureCaptureActive: false,
     canvasRef,
-    resolvedCanvasInputMode: 'mouse',
     onCanvasClick: () => undefined,
     handleCanvasPointerDownCapture: () => undefined,
     handleCanvasPointerMoveCapture: () => undefined,
@@ -182,56 +184,27 @@ function createBaseProps(
     onSelectionDragStart: () => undefined,
     onNodeDragStop: () => undefined,
     onSelectionDragStop: () => undefined,
-    isTrackpadCanvasMode: false,
     useManualCanvasWheelGestures: false,
-    isShiftPressed: false,
     spaceVisuals: [],
     spaceFramePreview: null,
-    handleSpaceDragHandlePointerDown: () => undefined,
-    commitSpaceRename: () => undefined,
-    activateSpaceTitle: () => undefined,
     selectedNodeCount: 0,
-    isMinimapVisible: false,
-    minimapNodeColor: () => '#000000',
-    onMinimapVisibilityChange: () => undefined,
     spaces: [],
-    activateSpace: () => undefined,
-    activateAllSpaces: () => undefined,
-    createTerminalNode: async () => undefined,
-    createNoteNodeFromContextMenu: () => undefined,
-    arrangeAll: () => undefined,
-    arrangeCanvas: () => undefined,
-    arrangeInSpace: () => undefined,
-    createTaskFromContextMenu: () => undefined,
-    openAgentLauncher: () => undefined,
-    createSpaceFromSelectedNodes: () => undefined,
-    clearNodeSelection: () => undefined,
-    canConvertSelectedNoteToTask: false,
-    isConvertSelectedNoteToTaskDisabled: false,
-    convertSelectedNoteToTask: () => undefined,
-    taskTitleProviderLabel: '',
-    taskTitleModelLabel: '',
     taskTagOptions: [],
-    closeTaskEditor: () => undefined,
-    generateTaskEditorTitle: async () => undefined,
-    saveTaskEdits: async () => undefined,
-    confirmNodeDelete: async () => undefined,
     agentSettings: DEFAULT_AGENT_SETTINGS,
     workspacePath: '/tmp',
-    openSpaceActionMenu: () => undefined,
-    copySpacePath: () => undefined,
-    openSpacePath: () => undefined,
-    spaceWorktreeOperations: [],
     worktreesRoot: '',
-    openSpaceCreateWorktree: () => undefined,
-    openSpaceArchive: () => undefined,
-    closeSpaceWorktree: () => undefined,
-    setSpaceWorktreeOperationPhase: () => undefined,
-    updateSpaceDirectory: () => undefined,
-    getSpaceBlockingNodes: () => ({ agentNodeIds: [], terminalNodeIds: [] }),
-    closeNodesById: async () => undefined,
     ...overrides,
-  } as unknown as React.ComponentProps<typeof WorkspaceCanvasView>
+  }
+}
+
+// The view reads its actions from the canvas commands (S9 of #647).
+const commands = createCanvasCommandsStub()
+function viewElement(): React.ReactElement {
+  return (
+    <CanvasCommandsProvider commands={commands}>
+      <WorkspaceCanvasView {...createBaseProps()} />
+    </CanvasCommandsProvider>
+  )
 }
 
 describe('the view reads defaultViewport from the document once (S8 PR 3)', () => {
@@ -253,15 +226,32 @@ describe('the view reads defaultViewport from the document once (S8 PR 3)', () =
       workspaces: [ws({ x: -321, y: 54, zoom: 0.8 })],
       activeWorkspaceId: CANVAS_STORE_TEST_WORKSPACE_ID,
     })
-    const view = renderWithCanvasStore(<WorkspaceCanvasView {...createBaseProps()} />)
+    const view = renderWithCanvasStore(viewElement())
     await act(async () => {})
     expect(seen.defaultViewports.at(-1)).toEqual({ x: -321, y: 54, zoom: 0.8 })
 
     act(() => {
       useAppStore.setState({ workspaces: [ws({ x: 5, y: 6, zoom: 1.5 })] })
     })
-    view.rerender(<WorkspaceCanvasView {...createBaseProps()} />)
+    view.rerender(viewElement())
     expect(seen.defaultViewports.at(-1)).toEqual({ x: -321, y: 54, zoom: 0.8 })
     useAppStore.setState(useAppStore.getInitialState(), true)
+  })
+})
+
+// The drag-surface CSS of selected windows keys on this attribute of the view root (S9 of #647:
+// the mode is the selection slice's, and a new store starts with it off).
+describe('the view root carries the drag-surface mode of the selection', () => {
+  it('follows the slice: off, on with a selection that sets it, off after a clear', async () => {
+    const view = renderWithCanvasStore(viewElement())
+    await act(async () => {})
+    const root = () => document.querySelector('.workspace-canvas')
+    expect(root()?.getAttribute('data-cove-drag-surface-selection-mode')).toBe('false')
+
+    act(() => view.selection.select({ nodeIds: ['a', 'b'], spaceIds: [], dragSurfaceMode: true }))
+    expect(root()?.getAttribute('data-cove-drag-surface-selection-mode')).toBe('true')
+
+    act(() => view.selection.clear())
+    expect(root()?.getAttribute('data-cove-drag-surface-selection-mode')).toBe('false')
   })
 })

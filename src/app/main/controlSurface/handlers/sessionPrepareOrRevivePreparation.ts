@@ -27,7 +27,7 @@ import {
   formatRecoverableError,
   invokeCommand,
   isActiveAgentStatus,
-  isRecoverableAgentWindowStatus,
+  isAgentConversationAbandoned,
   resolveNodeProfileId,
   resolveNodeRuntimeKind,
   toPreparedNodeResult,
@@ -73,18 +73,18 @@ export async function prepareAgentNode(options: {
   const mergedEnv =
     Object.keys(workspaceEnv).length > 0 ? { ...agentEnv, ...workspaceEnv } : agentEnv
   const hasActiveStatus = isActiveAgentStatus(node.status)
-  const hasRecoverableStatus = isRecoverableAgentWindowStatus(node.status)
+  const isConversationResumable = !isAgentConversationAbandoned(node.status)
   const sanitizedAgent = await resolvePreparationAgentBinding(
     node,
     options.agent,
-    hasRecoverableStatus,
+    isConversationResumable,
     Boolean(binding),
   )
   const shouldAutoResumeAgent =
-    hasRecoverableStatus && isResumeSessionBindingVerified(sanitizedAgent)
+    isConversationResumable && isResumeSessionBindingVerified(sanitizedAgent)
   const shouldRelaunchBlankAgent =
     !binding &&
-    hasRecoverableStatus &&
+    isConversationResumable &&
     !isResumeSessionBindingVerified(sanitizedAgent) &&
     sanitizedAgent.prompt.trim().length === 0
   const agentLaunchContext = await resolvePrepareOrReviveLaunchContext({
@@ -100,6 +100,33 @@ export async function prepareAgentNode(options: {
   const agentExecutionDirectory = agentLaunchContext.workingDirectory
   const agentExpectedDirectory = agentLaunchContext.workingDirectory
 
+  if (agentLaunchContext.resolution === 'outside_mount') {
+    // The Worker may be fine: no binding is written onto the node, nothing launches, and the window
+    // says why with no Retry.
+    return toPreparedNodeResult(node, {
+      recoveryState: 'fallback_terminal',
+      sessionId: '',
+      isLiveSessionReattach: false,
+      profileId: terminalProfileId,
+      runtimeKind: resolveNodeRuntimeKind(node),
+      status: hasActiveStatus ? 'standby' : node.status,
+      startedAt: node.startedAt,
+      endedAt: null,
+      exitCode: node.exitCode,
+      lastError: null,
+      recoveryIssue: 'space_outside_worker_mount',
+      scrollback,
+      terminalGeometry: node.terminalGeometry,
+      workerBinding: node.workerBinding,
+      executionDirectory: agentExecutionDirectory,
+      expectedDirectory: agentExpectedDirectory,
+      agent: {
+        ...sanitizedAgent,
+        executionDirectory: agentExecutionDirectory,
+        expectedDirectory: agentExpectedDirectory,
+      },
+    })
+  }
   if (agentLaunchContext.resolution === 'unresolved_remote') {
     return toPreparedNodeResult(node, {
       recoveryState: 'fallback_terminal',

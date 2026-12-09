@@ -80,9 +80,9 @@ Exit 5 also covers operations missing from an older Worker. Restart or update Op
 
 连接 URL/token：环境 token 只随 `OPENCOVE_CONTROL_URL` 使用。显式 `--endpoint` 必须配 `--token`，即使 URL 与环境相同；profile discovery 使用该记录自己的 token，不借用环境 token。
 没有 URL 时，`--user-data` 优先于 `OPENCOVE_USER_DATA_DIR`；显式 profile 不回退到其他目录。
-未指定 profile 时搜索平台应用数据目录中的 `opencove-dev` 和 `opencove`。
+未指定 profile 时使用 CLI 所属渠道的默认 profile：已安装的 CLI（`packaged`、`standalone`）用平台应用数据目录中的 `opencove`，源码 checkout 的 CLI 用 `opencove-dev`（`OPENCOVE_DEV_USE_SHARED_USER_DATA=1` 时用 `opencove`；`OPENCOVE_DEV_USER_DATA_DIR` 指向自定义目录）。CLI 只连接这一个 profile，永不自动连接另一个；该 profile 没有运行中的 Worker 而另一个有时，返回 `context.unreachable`（退出码 3），提示 `A Worker is running for <path>. Pass --user-data "<path>" to use it.`，`details.running` 列出 `{userData, pid, startedBy}`（不含 token）。`worker start` 总是以解析出的 profile 启动（传 `--user-data`），`worker stop` 只在该 profile 内操作，`worker status` 仍列出所有已知 profile。
 普通命令检查 `control-surface.json` 和 `worker-control-surface.json`，忽略无效/已退出 PID；多个有效连接记录返回歧义错误。
-`worker status/stop` 使用本地生命周期模块，仅检查 worker 记录；不接受 `--endpoint`。
+`worker status/stop` 使用本地生命周期模块，仅检查 worker 记录；不接受 `--endpoint`。`worker stop` 拒绝停止 `startedBy: "managed"` 的托管部署 Worker（需 `--force`）。`worker stop` 先通过 control surface 的 `worker.shutdown`（owner token）请求 Worker 走自己的 disposal 后退出，Windows、macOS、Linux 一致；只有请求无法送达或 Worker 超时未退出才回退到 `SIGTERM`（`--force` 再升级为 `SIGKILL`）。CLI 启动的 Worker 若在另一个 Worker 仍在启动时竞争失败，会最多等待约 3 秒：对方发布连接则打印该连接并以 0 退出，锁被释放则自己启动，否则与之前一样拒绝（退出码 1）。
 Space locator 不推断 cwd：使用 `--space`、`--space-name` 或 `--worker` 与 `--branch`/`--path`，必要时用 `--project` 收窄。
 
 `node create` 支持 `--root-canvas`，在项目画布上创建、不加入任何 Space；外部调用需同时指定 `--project <selector>`。在 OpenCove 内不指定目标时，`node create` 使用调用者节点的当前 Space，或在调用者不属于任何 Space 时使用 root canvas。`node list` 在后一种情况下默认列整个项目；`node list --root-canvas` 仅列 root 节点。显式 `--project` 单独用于创建仍会报错，需补 Space 目标或 `--root-canvas`。未指定 x/y 时，在 OpenCove 内优先放在你的节点或所在 Space 旁边；调用者节点属于其他项目时从原点寻找空位，不保证可见；若会话绑定的节点已删除，需从有效节点继续；用 `--focus` 显示新节点。详见 [Canvas node control](CANVAS_NODE_CONTROL.md)。
@@ -125,7 +125,10 @@ The live agent.list operation excludes exited sessions; use agent get for a know
 exited node's snapshot. Context reports unknown when that run is absent from list.
 
 `node list` preserves `status` (session lifecycle) and adds `sessionStatus` as its
-explicit alias on agents and terminals. Both node list and context add
+explicit alias on agents and terminals. For an agent window the Worker that saw its process
+end records `status` `exited` (code 0) or `failed` (non-zero) with `exitCode` and `endedAt`,
+also when no renderer was connected; both fields appear in `node list` and `node get` once
+set. `stopped` means recovery could not resume the agent and the window hosts a shell. Both node list and context add
 `agentState: {state, quality, turnId}` for agent nodes and observed agents inside
 terminal nodes. `agentState.state: working` means **the agent is working**;
 `sessionStatus: running` only means the session is alive. Missing or displaced
@@ -174,8 +177,8 @@ unsupported by `agent read` for any target count (exit 2). Screen options and `-
 `{depth, maxDepth, liveInTree, maxLiveInTree}` from the admission census. Roots have depth 1;
 occupancy counts live/starting agent-created runtimes, excluding the user root. Older Workers or
 unavailable accounting omit quota. Refusal `details.nodes` list up to six nodeId/title/kind/depth/state
-occupants with kind-aware recovery hints (agent stop, or terminal session lookup then session kill).
-Stopping frees width on runtime exit, never the caller's depth.
+occupants with kind-aware recovery hints (agent stop closes an agent window, or terminal session lookup then session kill).
+Closing or stopping frees width on runtime exit, never the caller's depth.
 
 Start delegation with `whoami --tree` for the whole quota tree, remaining slots, work states and
 stop commands. Missing observations remain unknown; idle agents still occupy slots. Old Workers
@@ -193,14 +196,19 @@ Names are trimmed, saved and displayed literally, including any provider prefix 
 Pinned names also take precedence over pending renderer auto-titles during publication and guarded rebasing. Title and pin/literal flags are reconciled as one naming intent; competing explicit renames retain the existing three-way conflict rules.
 Agent/terminal updates accept a nonblank title and/or a frame and reject all data fields. A frame-only update preserves the existing title and pin.
 
-`opencove agent stop --node "Lead"` stops the bound session and keeps the canvas node.
-It supports agent windows and terminals with a live observed agent; for terminals it stops the entire session, including the shell.
-An exited terminal agent is an idempotent no-op: its surviving shell and unrelated foreground work are kept running. The Worker rechecks agent eligibility immediately before stopping.
-Remote agent-stop targets are refused before dispatch until the executing Worker can perform a conditional stop. No unconditional remote session kill is sent.
-Plain terminals are refused with a `session kill --session <id>` hint.
-The result is `{nodeId, sessionId, stopped: true}` when stopping is requested; process exit is asynchronous.
-An already-exited bound session returns `{nodeId, sessionId, stopped: false, reason: "not_running"}` with exit 0.
-A changed binding fails with exit 2; inspect the node again before deciding what to stop. A node with no session binding fails with exit 1.
+`opencove agent stop --node "Lead"` closes an agent window, the same as Close in the app: the node and its
+process end through the Worker's `node.delete`, and the next start does not resume it. Its replies stay
+readable by full node ID, each for 30 days after it was recorded (`opencove agent read --node <id>`). It works on remote agent windows
+too, like Close in the app. An agent that already exited is closed as well.
+The result is `{nodeId, sessionId, closed: true, runtimeCleanup: {attempted, ok}}` with exit 0; if the
+process could not be confirmed stopped, a notice goes to stderr and the exit code stays 0, because the
+window is gone. Terminals are refused (exit 1, `node.unsupported_operation`): closing one also ends its
+shell, so use `opencove node delete --node <id>` to do that on purpose. Close only agents you started or
+were asked to close, and read their reply first if you need it.
+Against a Worker that does not advertise `features.agentHistoryAfterCloseV1`, it adds one stderr notice that the closed window's replies may not stay readable (an older Worker revokes them on removal); the exit code is unchanged.
+The plugin `host.agents.stop` and `host.terminals.stop` are unchanged: they end the session and keep the
+window, which the next start resumes like any existing window. `session.stopNode` no longer takes `agentOnly`;
+`api ops` lists no dedicated command for it.
 
 For simple hand-offs, `agent prompt --wait --read` confirms delivery, waits for its exact turn
 and returns one JSON result with `outcome`, `endedAt` and the structured `reply`. A missing reply
@@ -237,7 +245,7 @@ is null. Final-message reads use the Worker's `agent.finalMessage` query.
 | `agent get --node <selector>`                             | Snapshot + title; supports agent windows and terminals with registered agent run state; absent run state fails with agent.not_found (exit 1)                                                                                                       | Snapshot fields + title; JSON only                                                                                                                                                     |
 | `agent wait --node <selector> ... --until <condition>`    | `{until, mode, agents: [snapshot]}`; turn-end adds completion, endedTurn and endedTurnOutcome                                                                                                              | Snapshot fields + completion/endedTurn/endedTurnOutcome; JSON only                                                                                                                                |
 | `agent wait --node <selector> --turn <turnId>` | Exact end with nodeId, sessionId, turnId, outcome, endedAt, state and durability | persisted, memoryOnlyReason, deliveryIds and promptIds when retained; JSON only |
-| `agent read --node <selector> [--last] [--turn <turnId>]` | Plain message text; JSON includes `source: hook\|transcript` and `truncated`; exact `--turn` never falls back                                                                                  | Hook: nodeId, sessionId, turnId, promptId, deliveryIds, promptIds, outcome, persisted, memoryOnlyReason, message, messageKind, truncated, source; transcript: sessionId, provider, startedAt, cwd, resumeSessionId, message, truncated, source; no table |
+| `agent read --node <selector> [--last] [--turn <turnId>]` | Plain message text; JSON includes `source: hook\|transcript` and `truncated`; exact `--turn` never falls back                                                                                  | Hook: nodeId, sessionId, turnId, promptId, deliveryIds, promptIds, outcome, persisted, memoryOnlyReason, nodeClosed, message, messageKind, truncated, source; transcript: sessionId, provider, startedAt, cwd, resumeSessionId, message, truncated, source; no table |
 | `agent read --node <selector> --screen [--lines <n>]`     | Rendered screen text at snapshot cols/rows: cursor spacing and wide cells preserved; trailing spaces/blank rows trimmed, last n rows (default 40); JSON is `{nodeId, sessionId, lines: [...]}` | nodeId, sessionId, lines; no table                                                                                                                                                     |
 | `skill [topic]`                                                   | Plain core/topic guide; JSON returns `{version, content, topic?}`                                                                                                                                         | version, content, topic; no table                                                                                                                                                             |
 
@@ -468,7 +476,8 @@ opencove api ops --prefix node --fields id,cliCommand,scope,access --limit 10
 Exact local `agent read --turn` and `agent wait --turn` survive Worker/app restarts,
 without relaunching the agent, and return the original node/session IDs. JSON includes
 `persisted`; false includes `memoryOnlyReason` (`unbound`, `remote`, `unavailable`,
-`write_failed`, `deleted`, or `retention_backlog`). Older Workers cannot certify it.
+`write_failed`, or `retention_backlog`; Workers older than closed-window history also reported
+`deleted`). Older Workers cannot certify it.
 `archive_unavailable` is distinct from missing/expired history; never resend to recover it.
 
 The executing Worker stores final reply text (≤64 KiB UTF-8), outcome, IDs, timestamps
@@ -480,8 +489,11 @@ never grants readiness or proves steering consumption. Retention upper bounds ar
 ends count. Smaller memory caches may evict earlier. Oversized purges leave new turns
 memory-only (`retention_backlog`) while bounded cleanup makes room for future records.
 
-Deleting the node removes queryable OpenCove history, including caches; it does not
-erase provider transcripts, existing backups or forensic remnants.
+Closing or deleting the window keeps its replies readable by full node ID, each for 30 days after it was
+recorded (at most 60 per node): `agent read --node <full id> [--turn <turnId>]` returns them with `nodeClosed: true`,
+also after a Worker restart. Names and ID prefixes of a closed window stay unresolved, and an
+ID with no kept reply is `node.not_found`. Use `agent history clear` to remove them sooner;
+nothing erases provider transcripts, existing backups or forensic remnants.
 `opencove agent history clear --node <selector>` (`agent.history.clear`, interact scope) deletes the node’s archived and in-memory replies across retained incarnations, leaving the node, provider transcripts, backups, run state, active turns and delivery records unchanged; later ends store normally, and archive unavailability clears memory but exits 1. Unqualified reads, prompt-ID selectors and labelled transcript fallback
 retain current-incarnation semantics. Remote history is not routed across Workers.
 

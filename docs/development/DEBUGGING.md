@@ -2,7 +2,7 @@
 
 ## 规则
 
-- 凡遇到 `pnpm pre-commit`、`pnpm test -- --run`、`pnpm test:e2e` 或单独 `Playwright` 用例失败，**继续排查前先读本文件**。
+- 凡遇到 `pnpm pre-commit`、`pnpm test --run`、`pnpm test:e2e` 或单独 `Playwright` 用例失败，**继续排查前先读本文件**。
 - 先缩小复现范围，再改代码；不要一上来跑全量。
 - 若 UI 表现与代码不一致，先怀疑是否跑到了旧构建产物。
 - Web UI（Worker Web Canvas / Debug Shell）常见问题速查见：`docs/runtime/WEB_UI_TROUBLESHOOTING.md`。
@@ -173,6 +173,19 @@ Worker 的独立查询响应、CPU、内存和打开的文件数；不要仅凭�
 回归入口：`ptyTaskCompletion.lifecycle.spec.tsx`、`agentSessionCatalog.cache.concurrent.spec.ts`
 和 `agentSessionCatalog.scanBudget.spec.ts`。
 
+### Agent 窗口标题不对或不随 `/rename` 更新
+
+未被用户在 OpenCove 里改名、也不属于任务的 Agent 窗口（新建或恢复的都算）显示其 provider
+会话的标题。Claude 的标题按 Claude Code 自己的顺序取：transcript 里属于本会话的最新
+`custom-title`（`/rename`）优先于最新 `ai-title`，都没有时用第一条用户真正输入的 prompt；
+本地命令及其输出、`!` shell 命令、后台任务通知、`isMeta` 行和压缩摘要都不算 prompt。分叉会话
+（如 `/btw`）带着父会话的标题记录，按 `sessionId` 过滤。标题记录由 Claude Code 反复追加到文件
+末尾，所以从尾部倒读；transcript 只追加，所以每次刷新只读上次之后新增的字节，首条 prompt
+找到后不再重读。窗口在每轮结束（转入 standby）和 Agent 改终端标题（OSC 0/2，`/rename`
+不结束一轮）时重读标题；终端标题文本只作为“该重读了”的信号，不作为标题来源。
+回归入口：`agentSessionCatalog.claudeTitle.spec.ts`、`ptyTaskCompletion.titleRefresh.spec.tsx`
+和 `terminalTitleObserver.spec.ts`。
+
 ## 测试层级选择（策略）
 
 ### Agent 启动反复完成提醒或误显 Working
@@ -197,7 +210,7 @@ Codex SessionStart 只绑定身份；Working 需要任务证据。可信会话 I
 运行：
 
 ```bash
-pnpm test -- --run tests/unit/<target>.spec.ts
+pnpm test --run tests/unit/<target>.spec.ts
 ```
 
 ### Contract（边界正确性）
@@ -210,7 +223,7 @@ pnpm test -- --run tests/unit/<target>.spec.ts
 运行：
 
 ```bash
-pnpm test -- --run tests/contract/<target>.spec.ts
+pnpm test --run tests/contract/<target>.spec.ts
 ```
 
 ### E2E（用户可见/跨边界）

@@ -37,7 +37,8 @@ Key implementation files:
 | Controller role + authority epoch | `PtyStreamHub` | `/pty` attach/control handoff |
 | Browser socket generation + attach readiness | Browser PTY attach coordinator | exact current-socket hello/attached ACK |
 | PTY geometry | Worker geometry transaction | controller request -> runtime ACK -> presentation commit |
-| Terminal recovery generation/archive/binding/checkpoint | Worker terminal recovery owner | reconcile/output checkpoint/atomic retire/two-phase shutdown drain |
+| Terminal recovery generation/archive/binding/checkpoint | Worker terminal recovery owner | reconcile on every committed state (any writer)/output checkpoint/atomic retire/two-phase shutdown drain |
+| Durable scrollback of a session-bound plain terminal | Worker terminal recovery owner | checkpoint only; advertised as `features.terminalScrollbackCheckpointV1`. A renderer never uploads it |
 | Agent/Terminal Worker binding (`endpointId + mountId`) | Workspace node persistence | launch result -> node state -> SQLite; prepare/revive resolves it against topology |
 | Terminal agent session binding | Workspace persistence | verified `provider` + resume identity record; an unverified provider remains a hint, never a resumable identity or durable node-kind rewrite |
 | Ordinary-terminal Agent invocation generation/revisions/exit fence | Worker `TerminalAgentInvocationRegistry` | authenticated shim prepare/complete plus current provider hook or file observation; runtime-only, bounded, and never a PTY or persistence writer |
@@ -61,6 +62,12 @@ presentation remain unchanged. Persistence stores a separate verified agent sess
 provider hint while identity is unknown. Renderer hydration reconstructs the overlay and reattaches the
 session-state watcher in either case. Watcher metadata may promote a hint to a verified binding, but it
 cannot replace a different verified durable identity.
+
+While the overlay is live, the window presents as an Agent wherever the renderer reads a kind for
+presentation: its colour family, the colour xterm paints, and arrange's canonical size, span and order.
+`resolvePresentedNodeKind` is that one derivation; it is never saved, and the window presents as a
+terminal again after drop-back. The same xterm keeps running across the flip, so the terminal theme
+re-resolves when the presented kind changes.
 
 Run-state replay (#337) and provider session resume solve different restart boundaries. Replaying
 `working` / `waiting` / `standby` is useful for renderer reload and live reattach, but it is runtime-only and
@@ -297,6 +304,19 @@ Current geometry transaction:
   the output gate and invalidates the renderer's size cache for explicit retry. Preserving canonical
   state is not evidence that an already-issued native resize rolled back. There is no local-only corrective size and no
   output-triggered shrink/recovery cycle.
+- The durable copy (`node.terminalGeometry`, which cold spawn reads first) has one writer: the Worker
+  that commits the geometry. `PtyStreamHub` reports every committed or corrected geometry through
+  `onGeometryCommitted` (a throwing observer never affects the resize); `terminalGeometryRecorder`
+  keeps the latest value per session, writes one CAS transaction after 400 ms of quiet (at most 1 s
+  from the first dirty entry), keeps a session no node is bound to until a committed state binds it
+  (dropped on exit or TTL), reschedules a failed write on the same timer (at most 5 failed drains in a
+  row, then it waits for the next committed state), and flushes retained and failed entries before the
+  store closes at shutdown. A renderer writes the field only as the launch input of a session it starts
+  (create, launch, relaunch, resume, the prepare/publish projection, hydration's prepared value), never
+  from an observation. Renderers neither change
+  the document nor save on a `geometry` event while the Worker advertises
+  `features.terminalGeometryObservationV1`; against an older Worker the compat writer
+  (`legacyTerminalGeometryWriter.ts`) keeps the old write.
 - Legacy `revision` input remains compatibility-only. New clients order work through operation id,
   base revision and authority epoch.
 - Any transaction that actually changes Worker presentation marks terminal recovery dirty, including
@@ -312,8 +332,10 @@ Constraints:
   change rows/columns only by applying an explicit canonical resize result.
 - BrowserWindow pixel resize and canvas zoom affect the measured terminal body only when they change
   its stable row/column proposal; they are not independent geometry writers.
-- Opening, closing or updating Find must not change the terminal body's measured height or emit a PTY
-  resize. Find is an absolute overlay inside `.terminal-node__body`.
+- Opening, closing or updating Find, or showing or clearing any frame notice (agent error, recovery
+  issue, action error, geometry notice), must not change the terminal body's measured height or emit
+  a PTY resize. Find and the notices share one absolute overlay stack inside
+  `.terminal-node__body`; the notices are capped at 40% of the body and scroll inside the cap.
 - PTY output, DOM text overhang and glyph proximity to the scrollbar must not resize local xterm or
   the PTY. Visual overflow is owned by stable CSS/renderer policy and cannot make geometry depend on
   which characters are currently visible.
@@ -348,7 +370,7 @@ Allowed:
 - Skeleton/recovering UI before worker state is available.
 - Selection, local scroll, zoom and viewport preference.
 - Same-renderer handoff cache as UX optimization.
-- Cached serialized screen for plain terminal placeholder while worker truth is pending.
+- Cached serialized screen for plain terminal placeholder while worker truth is pending. The rolling buffer is a local cache only: it is never uploaded for a node bound to a session the connected Worker holds. A node with no live session, or an older Worker without `terminalScrollbackCheckpointV1`, still uploads (compat `terminal-scrollback-renderer-writer`).
 
 Forbidden:
 
@@ -485,6 +507,8 @@ The goal is stable visual parity without letting multiple renderers fight for te
   current canonical geometry without local fit)
 - `tests/unit/terminalNode/terminalAppearance.spec.ts`
 - `tests/unit/terminalNode/terminalNodeFrame.findOverlay.spec.tsx`
+- `tests/unit/terminalNode/terminalNodeFrame.noticeStack.spec.tsx` (only the title bar and the body
+  are in flow; notice order, roles and click behaviour)
 - `tests/unit/terminalRecovery/`
 - `tests/e2e/workspace-canvas.terminal-resize-shrink.spec.ts` (renderer accepted size = Worker
   presentation geometry = POSIX PTY `stty size`, after both expansion and shrink)

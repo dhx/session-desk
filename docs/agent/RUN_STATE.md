@@ -14,11 +14,14 @@ reuses `resolveAgentRunStateAuthority`; transport and consumers do not choose be
 | Event epoch and sequence                          | Executing Worker registry       | Accepted snapshot/turn transition                           | New Worker epoch; re-query                 |
 | Session-to-node/project/Space association         | Registry binding projection     | Initial durable read and successful workspace writes        | Durable session binding, never node status |
 | Durable node metadata                             | Existing workspace owner        | Existing workspace mutations                                | Existing persistence                       |
-| Badges and node status                            | Existing UI projection          | Decided runtime snapshots and existing lifecycle projection | Not a run-state authority                  |
+| Badges                                            | UI projection                   | Decided runtime snapshots and the persisted lifecycle       | Not a run-state authority                  |
 
-This change does not alter how `node.status` is persisted. Runtime observations stay separate; unknown
-remains explicit in the Control Surface snapshot, not a new UI label or durable node status.
-An unknown snapshot leaves the legacy UI observation/node-status projection unchanged. Persisted nodes alone do not create live
+Run state does not write `node.status`. The persisted lifecycle (`running`/`standby` while the process
+runs, `exited`/`failed` with `exitCode` and `endedAt` after it ends) is recorded by the Worker that
+observed the PTY exit, separately from the run state; see
+[Agent runtime state](../architecture/RECOVERY_MODEL.md#agent-runtime-state). Unknown remains explicit
+in the Control Surface snapshot, not a new UI label or durable node status.
+An unknown snapshot leaves the UI observation/node-status projection unchanged. Persisted nodes alone do not create live
 agent sessions. A session needs live provider metadata or a provider observation before registration.
 
 ## Invariants
@@ -40,6 +43,10 @@ The legacy PTY state field retains working/waiting/standby for compatibility. Ne
 legacy working placeholder as a decision. Completion cues consume `lastEndedTurn.id` once per session,
 never UI working/standby edges. Cached delivery seeds deduplication without a cue. Exit is explicit in
 the snapshot and existing PTY lifecycle. Reconnect caches retain the latest decided projection.
+When a Claude Code hook install failed, the session file is the only evidence and the decision stays
+unknown with `observationUnavailable: false`: the legacy label follows the file's working and standby
+reports. No `agent.state_changed` fires between them, so `AgentRunStateRuntime.subscribeProjections`
+publishes each change of that label once, to the PtyStreamHub and the desktop sink (#795).
 
 ## Blocking dialogs
 
@@ -74,7 +81,10 @@ fences remain in place; Pi also rejects stale conversation revisions. Sources wi
 cannot provide end-to-end exactly-once delivery; the HTTP runtime sequence is the consumer cursor.
 
 Session-file history folds to one baseline across chunks, partial records and file replacement;
-it cannot start or end turns or override live work. New invocations read their new file as live.
+it cannot start or end turns or override live work. Claude compaction summaries are output, not turn
+input, and contribute neither run state nor a pending prompt. An idle managed launch outranks a
+non-idle history baseline until live evidence arrives; terminal invocations and unknown/degraded
+decisions keep their existing semantics. New invocations read their new file as live.
 Terminal invocation intent is independent of verified identity; watchers use the current invocation's
 verified ID, never a prior durable binding. Identity discovery preserves the cursor. Resumed Codex files
 are located by ID, regardless of date/mtime. Codex SessionStart publishes identity only. Appended Codex task_started/task_complete/turn_aborted records
@@ -227,7 +237,8 @@ observations cannot infer or upgrade it. Missing legacy metadata remains unsuppo
 
 Codex reports lifecycle only when its trusted lifecycle configuration is passed;
 trust failure reports notify_only, and opt-in daemon reuse, Windows and absent hooks report
-none. Claude Code reports lifecycle when its hook settings are installed. Installation
+none. Claude Code reports lifecycle when its hook settings are installed, including
+PreCompact/PostCompact for maintenance work distinct from prompt turns. Installation
 and coverage are separate: installed notify may inform run state but cannot establish
 promptability. Codex daemon reuse is disabled by default; enable
 `codexReuseRunningAppServer` in Agent → Codex settings to accept degraded observation and
@@ -343,7 +354,8 @@ reconciliation, transcript attachment, generation fences and readiness recovery.
 Exact local `agent read --turn` and `agent wait --turn` survive Worker/app restarts,
 without relaunching the agent, and return the original node/session IDs. JSON includes
 `persisted`; false includes `memoryOnlyReason` (`unbound`, `remote`, `unavailable`,
-`write_failed`, `deleted`, or `retention_backlog`). Older Workers cannot certify it.
+`write_failed`, or `retention_backlog`; Workers older than closed-window history also reported
+`deleted`). Older Workers cannot certify it.
 `archive_unavailable` is distinct from missing/expired history; never resend to recover it.
 
 The executing Worker stores final reply text (≤64 KiB UTF-8), outcome, IDs, timestamps
@@ -355,8 +367,11 @@ never grants readiness or proves steering consumption. Retention upper bounds ar
 ends count. Smaller memory caches may evict earlier. Oversized purges leave new turns
 memory-only (`retention_backlog`) while bounded cleanup makes room for future records.
 
-Deleting the node removes queryable OpenCove history, including caches; it does not
-erase provider transcripts, existing backups or forensic remnants.
+Closing or deleting the window keeps its replies readable by full node ID, each for 30 days after it was
+recorded (at most 60 per node): `agent read --node <full id> [--turn <turnId>]` returns them with `nodeClosed: true`,
+also after a Worker restart. Names and ID prefixes of a closed window stay unresolved, and an
+ID with no kept reply is `node.not_found`. Use `agent history clear` to remove them sooner;
+nothing erases provider transcripts, existing backups or forensic remnants.
 `opencove agent history clear --node <selector>` (`agent.history.clear`, interact scope) deletes the node’s archived and in-memory replies across retained incarnations, leaving the node, provider transcripts, backups, run state, active turns and delivery records unchanged; later ends store normally, and archive unavailability clears memory but exits 1. Unqualified reads, prompt-ID selectors and labelled transcript fallback
 retain current-incarnation semantics. OpenCove keeps no turn history for agents on another Worker, and history is not routed across Workers.
 

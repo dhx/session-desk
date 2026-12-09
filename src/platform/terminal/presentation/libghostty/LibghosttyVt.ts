@@ -11,7 +11,6 @@ const RESULT_NO_VALUE = -4
 const OPT_SCROLLBACK_MAX_BYTES = 28
 const OPT_SCROLLBACK_MAX_LINES = 29
 const OPT_CONTINUATION_MAX_BYTES = 32
-const OPT_MODE_DEFAULT = 34
 
 const DATA_CURSOR_X = 3
 const DATA_CURSOR_Y = 4
@@ -25,8 +24,6 @@ const FORMATTER_FORMAT_VT = 1
 
 export const FORMATTER_EXTRA_MODES = 1 << 1
 export const FORMATTER_EXTRAS_ALL = 0xfff
-
-const MODE_LINEFEED = 20 | (1 << 15)
 
 // Cell pixel size only feeds pixel-based reports, which the worker never answers.
 const CELL_WIDTH_PX = 8
@@ -110,9 +107,8 @@ export class LibghosttyVt {
     this.setUsize(handle, OPT_SCROLLBACK_MAX_LINES, options.scrollbackLines)
     this.setUsize(handle, OPT_SCROLLBACK_MAX_BYTES, options.scrollbackBytes)
     this.setUsize(handle, OPT_CONTINUATION_MAX_BYTES, options.continuationBytes)
-    // Mirrors xterm's convertEol: LF also returns to column 0. Set as the
-    // reset default so the formatter does not emit it as a changed mode.
-    this.setModeDefault(handle, MODE_LINEFEED, true)
+    // Linefeed mode stays off, as in the shared xterm parser definition (xtermParser.ts): a bare
+    // LF moves one row down and keeps its column.
     return terminal
   }
 
@@ -218,15 +214,6 @@ export class LibghosttyVt {
     this.withScratch(4, ptr => {
       this.view().setUint32(ptr, value, true)
       this.check(this.x.ghostty_terminal_set(handle, option, ptr), `terminal_set ${option}`)
-    })
-  }
-
-  private setModeDefault(handle: Handle, mode: number, value: boolean): void {
-    // GhosttyTerminalModeConfig: { uint16_t mode; bool value; }
-    this.withScratch(4, ptr => {
-      this.view().setUint16(ptr, mode, true)
-      this.view().setUint8(ptr + 2, value ? 1 : 0)
-      this.check(this.x.ghostty_terminal_set(handle, OPT_MODE_DEFAULT, ptr), 'mode default')
     })
   }
 

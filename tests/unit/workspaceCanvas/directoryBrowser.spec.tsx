@@ -18,6 +18,7 @@ import {
 } from '../../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/view/WorkspaceDirectoryBrowser.listings'
 import { WorkspaceDirectoryViewMode } from '../../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/view/WorkspaceDirectoryViewMode'
 import { FILESYSTEM_ENTRY_MIME } from '../../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/filesystemDrag'
+import { createAppError } from '../../../src/shared/errors/appError'
 
 vi.mock('../../../src/app/renderer/i18n', () => {
   const t = (key: string) => key
@@ -50,9 +51,13 @@ const files: Record<string, FileSystemEntry[]> = {
 function Harness({
   initialUri = rootUri,
   initialView = 'icons',
+  remoteMount = false,
+  onRebind,
 }: {
   initialUri?: string
   initialView?: 'icons' | 'list'
+  remoteMount?: boolean | null
+  onRebind?: () => void
 }) {
   const [currentUri, navigate] = React.useState(initialUri)
   const [viewMode, changeView] = React.useState(initialView)
@@ -76,6 +81,8 @@ function Harness({
         onNavigate={navigate}
         onExpandedDirectoryUrisChange={changeExpanded}
         mountId={null}
+        remoteMount={remoteMount}
+        onRebind={onRebind}
         rootResolveError={null}
         explorerClipboard={clipboard}
         setExplorerClipboard={setClipboard}
@@ -305,9 +312,255 @@ describe('directory listing ownership', () => {
         onExpandedUrisChange,
       }),
     )
-    act(() => result.current[1](new Set([docsUri])))
+    act(() => result.current.expandDirectory(docsUri))
     expect(onExpandedUrisChange).not.toHaveBeenCalled()
-    act(() => result.current[1](previous => new Set(previous).add(designUri)))
+    act(() => result.current.expandDirectory(designUri))
     expect(onExpandedUrisChange).toHaveBeenCalledExactlyOnceWith([docsUri, designUri])
+  })
+})
+
+// S9 of #647: the hook hands out named operations instead of a React state setter, so the explorer
+// files that receive it cannot rewrite the state from its previous value.
+describe('useDirectoryExpansion operations', () => {
+  describe('uncontrolled', () => {
+    it('toggles a directory open and shut', () => {
+      const { result } = renderHook(() => useDirectoryExpansion({ rootUri }))
+
+      act(() => result.current.toggleDirectory(docsUri))
+      expect([...result.current.expanded]).toEqual([docsUri])
+
+      act(() => result.current.toggleDirectory(docsUri))
+      expect([...result.current.expanded]).toEqual([])
+    })
+
+    it('keeps the other directories open when one is toggled', () => {
+      const { result } = renderHook(() => useDirectoryExpansion({ rootUri }))
+      act(() => result.current.expandDirectory(docsUri))
+
+      act(() => result.current.toggleDirectory(designUri))
+
+      expect([...result.current.expanded].sort()).toEqual([docsUri, designUri])
+    })
+
+    it('expands a directory once and leaves an open one as it is', () => {
+      const { result } = renderHook(() => useDirectoryExpansion({ rootUri }))
+
+      act(() => result.current.expandDirectory(docsUri))
+      const expanded = result.current.expanded
+      act(() => result.current.expandDirectory(docsUri))
+
+      expect([...result.current.expanded]).toEqual([docsUri])
+      expect(result.current.expanded).toBe(expanded)
+    })
+
+    it('collapses every directory', () => {
+      const { result } = renderHook(() => useDirectoryExpansion({ rootUri }))
+      act(() => {
+        result.current.expandDirectory(docsUri)
+        result.current.expandDirectory(designUri)
+      })
+
+      act(() => result.current.collapseAll())
+
+      expect(result.current.expanded.size).toBe(0)
+    })
+
+    it('forgets what was open when the root changes', () => {
+      const { result, rerender } = renderHook(
+        ({ root }) => useDirectoryExpansion({ rootUri: root }),
+        { initialProps: { root: rootUri } },
+      )
+      act(() => result.current.expandDirectory(docsUri))
+
+      rerender({ root: 'file:///other' })
+
+      expect(result.current.expanded.size).toBe(0)
+    })
+  })
+
+  describe('controlled', () => {
+    function renderControlled(expandedUris: string[]) {
+      const onExpandedUrisChange = vi.fn()
+      const view = renderHook(() =>
+        useDirectoryExpansion({ rootUri, expandedUris, onExpandedUrisChange }),
+      )
+      return { ...view, onExpandedUrisChange }
+    }
+
+    it('reads the directories it was given', () => {
+      const { result } = renderControlled([docsUri])
+
+      expect([...result.current.expanded]).toEqual([docsUri])
+    })
+
+    it('publishes the toggled set, and nothing else changes in the hook', () => {
+      const { result, onExpandedUrisChange } = renderControlled([docsUri])
+
+      act(() => result.current.toggleDirectory(designUri))
+      expect(onExpandedUrisChange).toHaveBeenLastCalledWith([docsUri, designUri])
+
+      act(() => result.current.toggleDirectory(docsUri))
+      expect(onExpandedUrisChange).toHaveBeenLastCalledWith([designUri])
+      expect([...result.current.expanded]).toEqual([docsUri])
+    })
+
+    it('publishes an expand of a closed directory only', () => {
+      const { result, onExpandedUrisChange } = renderControlled([docsUri])
+
+      act(() => result.current.expandDirectory(docsUri))
+      expect(onExpandedUrisChange).not.toHaveBeenCalled()
+
+      act(() => result.current.expandDirectory(designUri))
+      expect(onExpandedUrisChange).toHaveBeenCalledExactlyOnceWith([docsUri, designUri])
+    })
+
+    it('publishes the empty set for collapse all, and nothing when nothing is open', () => {
+      const open = renderControlled([docsUri, designUri])
+      act(() => open.result.current.collapseAll())
+      expect(open.onExpandedUrisChange).toHaveBeenCalledExactlyOnceWith([])
+
+      const shut = renderControlled([])
+      act(() => shut.result.current.collapseAll())
+      expect(shut.onExpandedUrisChange).not.toHaveBeenCalled()
+    })
+
+    it('collapses a directory and can only collapse: a second call before the owner answers re-expands nothing', () => {
+      const { result, onExpandedUrisChange } = renderControlled([docsUri, designUri])
+
+      act(() => {
+        result.current.collapseDirectory(docsUri)
+        result.current.collapseDirectory(docsUri)
+      })
+
+      expect(onExpandedUrisChange).toHaveBeenCalledExactlyOnceWith([designUri])
+    })
+
+    it('builds on the last publish when two operations come before the owner answers', () => {
+      const { result, onExpandedUrisChange } = renderControlled([])
+
+      act(() => {
+        result.current.expandDirectory(docsUri)
+        result.current.expandDirectory(designUri)
+      })
+
+      expect(onExpandedUrisChange).toHaveBeenLastCalledWith([docsUri, designUri])
+    })
+  })
+})
+
+// #888: a failed root read says what is wrong and offers only the action that can help.
+describe('directory browser root read errors', () => {
+  const approvePath = vi.fn()
+
+  beforeEach(() => {
+    approvePath.mockReset()
+    window.opencoveApi = {
+      filesystem: { readDirectory, approvePath },
+      clipboard: { writeText },
+    } as unknown as Window['opencoveApi']
+  })
+
+  const failRoot = (error: Error) =>
+    readDirectory.mockImplementation(async ({ uri }: { uri: string }) => {
+      if (uri === rootUri) {
+        throw error
+      }
+      return { entries: files[uri] ?? [] }
+    })
+
+  it('offers Approve folder and no retry for an unapproved folder, and lists it once approved', async () => {
+    failRoot(createAppError('common.approved_path_required'))
+    approvePath.mockResolvedValueOnce({ status: 'cancelled' })
+    render(<Harness />)
+    const approve = await screen.findByRole('button', { name: 'spaceExplorer.approveFolder' })
+    expect(screen.queryByRole('button', { name: 'documentNode.retry' })).toBeNull()
+    expect(document.querySelector('.workspace-space-explorer__state-message')).toHaveTextContent(
+      'approved workspaces',
+    )
+
+    // A cancelled consent changes nothing.
+    fireEvent.click(approve)
+    await waitFor(() => expect(approvePath).toHaveBeenCalledWith({ uri: rootUri }))
+    expect(readDirectory).toHaveBeenCalledTimes(1)
+
+    readDirectory.mockImplementation(async ({ uri }: { uri: string }) => ({
+      entries: files[uri] ?? [],
+    }))
+    approvePath.mockResolvedValueOnce({ status: 'approved', stat: { kind: 'directory' } })
+    fireEvent.click(screen.getByRole('button', { name: 'spaceExplorer.approveFolder' }))
+    await screen.findByText('docs')
+    expect(approvePath).toHaveBeenCalledTimes(2)
+  })
+
+  it('offers retry and no approval for a folder that is gone, and asks to re-resolve the mount', async () => {
+    const onRebind = vi.fn()
+    failRoot(
+      createAppError('filesystem.read_directory_failed', { params: { reason: 'not_found' } }),
+    )
+    render(<Harness onRebind={onRebind} />)
+    const retry = await screen.findByRole('button', { name: 'documentNode.retry' })
+    expect(screen.queryByRole('button', { name: 'spaceExplorer.approveFolder' })).toBeNull()
+
+    readDirectory.mockImplementation(async ({ uri }: { uri: string }) => ({
+      entries: files[uri] ?? [],
+    }))
+    fireEvent.click(retry)
+    await screen.findByText('docs')
+    expect(onRebind).toHaveBeenCalledTimes(1)
+  })
+
+  it('offers neither action for a directory outside a Worker mount', async () => {
+    failRoot(createAppError('common.invalid_input', { params: { reason: 'outside_mount' } }))
+    render(<Harness remoteMount />)
+    await screen.findByText('spaceExplorer.outsideWorkerMount')
+    expect(screen.queryByRole('button', { name: 'documentNode.retry' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'spaceExplorer.approveFolder' })).toBeNull()
+  })
+
+  it('offers nothing for an out-of-mount read on a local binding', async () => {
+    failRoot(createAppError('common.invalid_input', { params: { reason: 'outside_mount' } }))
+    render(<Harness />)
+    await screen.findByText('spaceExplorer.outsideMount')
+    expect(screen.queryByRole('button', { name: 'documentNode.retry' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'spaceExplorer.approveFolder' })).toBeNull()
+  })
+
+  it('offers retry, not Approve folder, when it is not known whether the mount is remote', async () => {
+    failRoot(createAppError('common.approved_path_required'))
+    render(<Harness remoteMount={null} />)
+    await screen.findByRole('button', { name: 'documentNode.retry' })
+    expect(screen.queryByRole('button', { name: 'spaceExplorer.approveFolder' })).toBeNull()
+  })
+
+  it('approves the folder it is showing, not the root, when it is on a subfolder', async () => {
+    readDirectory.mockImplementation(async ({ uri }: { uri: string }) => {
+      if (uri === docsUri) {
+        throw createAppError('common.approved_path_required')
+      }
+      return { entries: files[uri] ?? [] }
+    })
+    approvePath.mockResolvedValue({ status: 'cancelled' })
+    render(<Harness initialUri={docsUri} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'spaceExplorer.approveFolder' }))
+    await waitFor(() => expect(approvePath).toHaveBeenCalledWith({ uri: docsUri }))
+  })
+
+  it('offers no Approve folder where the native consent does not exist', async () => {
+    window.opencoveApi = {
+      filesystem: { readDirectory },
+      clipboard: { writeText },
+    } as unknown as Window['opencoveApi']
+    failRoot(createAppError('common.approved_path_required'))
+    render(<Harness />)
+    await screen.findByText(/approved workspaces/)
+    expect(screen.queryByRole('button', { name: 'spaceExplorer.approveFolder' })).toBeNull()
+  })
+
+  it('reads once more when the consent itself fails', async () => {
+    failRoot(createAppError('common.approved_path_required'))
+    approvePath.mockRejectedValueOnce(new Error('folder is gone'))
+    render(<Harness />)
+    fireEvent.click(await screen.findByRole('button', { name: 'spaceExplorer.approveFolder' }))
+    await waitFor(() => expect(readDirectory).toHaveBeenCalledTimes(2))
   })
 })

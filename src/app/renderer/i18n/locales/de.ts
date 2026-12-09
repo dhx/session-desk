@@ -404,6 +404,12 @@ export const de = {
     remoteWorkerRecoveryMessage:
       'Der ursprüngliche entfernte Worker ist nicht verfügbar. Verbinde ihn erneut, um diese Session sicher wiederherzustellen.',
     retryRecovery: 'Wiederherstellung erneut versuchen',
+    approvedPathRequiredMessage:
+      'Dieser Ordner ist noch nicht freigegeben, deshalb konnte dieses Fenster nicht starten: {{path}}',
+    approvedPathRequiredNoFolderMessage:
+      'Der Ordner dieses Fensters ist noch nicht freigegeben, deshalb konnte es nicht starten.',
+    approveFolder: 'Ordner freigeben',
+    retryStart: 'Erneut versuchen',
     geometrySyncFailed:
       'Die Terminalgröße konnte nicht bestätigt werden. Erneut versuchen, um dieses Fenster einzupassen.',
     retryGeometrySync: 'Größe erneut anpassen',

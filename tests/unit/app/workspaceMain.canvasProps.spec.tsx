@@ -22,6 +22,10 @@ vi.mock('../../../src/contexts/workspace/presentation/renderer/components/Worksp
 })
 
 import { WorkspaceMain } from '../../../src/app/renderer/shell/components/WorkspaceMain'
+import {
+  approveTerminalFolder,
+  retryTerminalPreparation,
+} from '../../../src/app/renderer/shell/hooks/terminalPreparationRecovery'
 
 function createWorkspace(id: string): WorkspaceState {
   return {
@@ -45,6 +49,32 @@ afterEach(() => {
 })
 
 describe('WorkspaceMain canvas props', () => {
+  // #427: the canvas's terminal commands act through the shell's recovery, one function each for
+  // as long as the shell lives, so they never renew the canvas.
+  it('hands the canvas the shell recovery functions', () => {
+    render(
+      <WorkspaceMain
+        activeWorkspace={createWorkspace('workspace-1')}
+        agentSettings={DEFAULT_AGENT_SETTINGS}
+        terminalDisplayCalibration={null}
+        focusRequest={null}
+        isFocusNodeTargetZoomPreviewing={false}
+        shortcutsEnabled
+        onAddWorkspace={vi.fn()}
+        onShowMessage={vi.fn()}
+        onAppendSpaceArchiveRecord={vi.fn()}
+        onMinimapVisibilityChange={vi.fn()}
+        onChangePreserveWindowSizesOnArrange={vi.fn()}
+        onActiveSpaceChange={vi.fn()}
+        onOpenProjectContextMenu={vi.fn()}
+      />,
+    )
+
+    const props = workspaceCanvasRenderSpy.mock.calls[0]![0] as Record<string, unknown>
+    expect(props.retryNodePreparation).toBe(retryTerminalPreparation)
+    expect(props.approveNodeFolder).toBe(approveTerminalFolder)
+  })
+
   it('does not re-render the canvas when WorkspaceMain re-renders for a prop the canvas does not take', () => {
     const props = {
       activeWorkspace: createWorkspace('workspace-1'),
@@ -134,6 +164,63 @@ describe('WorkspaceMain canvas props', () => {
 
     expect(workspaceCanvasRenderSpy).toHaveBeenCalledTimes(1)
     expect(workspaceCanvasRenderSpy.mock.calls[0]![0]).not.toHaveProperty('viewport')
+  })
+
+  // #647 S9: the document reaches the canvas by subscription. A workspace whose only change is its
+  // nodes or its Spaces would render the canvas, and Inner with it, once per write (every runtime
+  // observation) if the shell handed them over as props.
+  it('does not render the canvas for a workspace whose only change is its nodes or its Spaces', () => {
+    const props = {
+      activeWorkspace: createWorkspace('workspace-1'),
+      agentSettings: DEFAULT_AGENT_SETTINGS,
+      terminalDisplayCalibration: null,
+      focusRequest: null,
+      isFocusNodeTargetZoomPreviewing: false,
+      shortcutsEnabled: true,
+      onAddWorkspace: vi.fn(),
+      onShowMessage: vi.fn(),
+      onAppendSpaceArchiveRecord: vi.fn(),
+      onMinimapVisibilityChange: vi.fn(),
+      onChangePreserveWindowSizesOnArrange: vi.fn(),
+      onActiveSpaceChange: vi.fn(),
+      onOpenProjectContextMenu: vi.fn(),
+    }
+
+    const { rerender } = render(<WorkspaceMain {...props} />)
+    expect(workspaceCanvasRenderSpy).toHaveBeenCalledTimes(1)
+
+    rerender(
+      <WorkspaceMain
+        {...props}
+        activeWorkspace={{
+          ...props.activeWorkspace,
+          nodes: [{ id: 'n1', position: { x: 0, y: 0 }, data: {} } as never],
+        }}
+      />,
+    )
+    rerender(
+      <WorkspaceMain
+        {...props}
+        activeWorkspace={{
+          ...props.activeWorkspace,
+          spaces: [{ id: 's1' } as never],
+          isMinimapVisible: !props.activeWorkspace.isMinimapVisible,
+        }}
+      />,
+    )
+
+    expect(workspaceCanvasRenderSpy).toHaveBeenCalledTimes(1)
+    const canvasProps = workspaceCanvasRenderSpy.mock.calls[0]![0]
+    for (const removed of [
+      'nodes',
+      'spaces',
+      'isMinimapVisible',
+      'onActiveSpaceChange',
+      'onMinimapVisibilityChange',
+      'onAppendSpaceArchiveRecord',
+    ]) {
+      expect(canvasProps).not.toHaveProperty(removed)
+    }
   })
 
   // The commands read the settings through this reader when they run (S7, Decision 2), so it must

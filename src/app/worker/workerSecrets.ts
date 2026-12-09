@@ -76,7 +76,7 @@ function resolveOneOf(
 }
 
 /**
- * Secrets can come from a flag (kept for compatibility; visible in the process list), a file
+ * Secrets can come from a flag (as upstream accepts it; visible in the process list), a file
  * flag, or the environment. Flags win over the environment so an explicit command line is never
  * silently overridden.
  */

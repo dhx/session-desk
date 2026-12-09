@@ -1,5 +1,4 @@
 export {
-  appendWorkspaceSpaceArchiveRecord,
   applyRuntimeObservation,
   bindWorkspaceDocumentStore,
   commitCanvasDocument,
@@ -12,5 +11,11 @@ export {
   setWorkspaceActiveSpace,
   setWorkspaceMinimapVisible,
 } from './store/workspaceDocumentCommands'
-export type { WorkspaceState } from './types'
+export {
+  isSameComparablePath,
+  resolveSpaceMountContext,
+} from './components/workspaceCanvas/hooks/spaceMountLaunchContext'
 export { useCanvasCommitProbe } from './components/shared/windowCommitProbe'
+export { createWorkerCapabilitiesReader } from './utils/workerCapabilitiesApi'
+export { resetTerminalScrollbackCapability } from './utils/persistence/terminalScrollbackPublication'
+export { approveWorkspaceRoot, killPreparedSession } from './utils/terminalPreparationApi'

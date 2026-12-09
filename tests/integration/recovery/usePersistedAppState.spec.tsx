@@ -74,6 +74,7 @@ import { usePersistedAppState } from '../../../src/app/renderer/shell/hooks/useP
 import { useAppStore } from '../../../src/app/renderer/shell/store/useAppStore'
 import { CANVAS_PENDING_WRITES_FLUSH_EVENT } from '../../../src/contexts/workspace/presentation/renderer/utils/persistence/pendingWritesFlushEvent'
 import { requestWorkspaceDocumentPersistFlush } from '../../../src/contexts/workspace/presentation/renderer/store/workspaceDocumentCommands'
+import { approveNoRoots } from '../../support/stateRootApproval'
 
 describe('usePersistedAppState', () => {
   afterEach(() => {
@@ -100,9 +101,6 @@ describe('usePersistedAppState', () => {
 
     function Harness() {
       usePersistedAppState({
-        workspaces: [],
-        activeWorkspaceId: null,
-        agentSettings: DEFAULT_AGENT_SETTINGS,
         isHydrated: true,
         producePersistedState: () => ({
           formatVersion: 0,
@@ -151,9 +149,6 @@ describe('usePersistedAppState', () => {
       let flushPersistNow: () => void = () => {}
       function Harness() {
         flushPersistNow = usePersistedAppState({
-          workspaces: [],
-          activeWorkspaceId: null,
-          agentSettings: DEFAULT_AGENT_SETTINGS,
           isHydrated: true,
           producePersistedState: produce,
         }).flushPersistNow
@@ -213,6 +208,7 @@ describe('usePersistedAppState', () => {
         ({
           writeAppState: async () => failure,
         }) as unknown as PersistenceStore,
+      approveNoRoots,
     )
     await import('../../../src/app/preload/index')
     window.opencoveApi = createDesktopOpenCoveApi(window.__opencoveBridge)
@@ -222,9 +218,6 @@ describe('usePersistedAppState', () => {
     })
     function Harness() {
       usePersistedAppState({
-        workspaces: [],
-        activeWorkspaceId: null,
-        agentSettings: DEFAULT_AGENT_SETTINGS,
         isHydrated: true,
         producePersistedState: () => ({
           formatVersion: 0,
@@ -300,9 +293,6 @@ describe('usePersistedAppState', () => {
 
     function Harness() {
       usePersistedAppState({
-        workspaces: [],
-        activeWorkspaceId: null,
-        agentSettings: DEFAULT_AGENT_SETTINGS,
         isHydrated: true,
         producePersistedState: () => ({
           formatVersion: 0,
@@ -341,9 +331,6 @@ describe('usePersistedAppState', () => {
     })
     function Harness() {
       usePersistedAppState({
-        workspaces: [],
-        activeWorkspaceId: null,
-        agentSettings: DEFAULT_AGENT_SETTINGS,
         isHydrated: true,
         producePersistedState: () => ({
           formatVersion: 0,
@@ -417,9 +404,6 @@ describe('usePersistedAppState', () => {
       }
       function HydratingHarness({ isHydrated }: { isHydrated: boolean }) {
         usePersistedAppState({
-          workspaces: [],
-          activeWorkspaceId: null,
-          agentSettings: DEFAULT_AGENT_SETTINGS,
           isHydrated,
           producePersistedState,
         })
@@ -457,9 +441,6 @@ describe('usePersistedAppState', () => {
       }
       function MountingHarness() {
         usePersistedAppState({
-          workspaces: [],
-          activeWorkspaceId: null,
-          agentSettings: DEFAULT_AGENT_SETTINGS,
           isHydrated: true,
           producePersistedState: () => ({
             formatVersion: 0,

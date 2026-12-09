@@ -1,9 +1,13 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback } from 'react'
 import type { Node } from '@xyflow/react'
-import type { WorkspacePathOpenerId } from '@shared/contracts/dto'
+import type { WorkspacePathOpenerRef } from '@shared/contracts/dto'
 import type { TerminalNodeData } from '../../../types'
 import type { SpaceWorktreeOperationPhase, SpaceWorktreeOperationState } from '../types'
-import { useCanvasUiCommands, useReadCanvasDocument } from '../../../store/canvasStoreContext'
+import {
+  useCanvasUiCommands,
+  useCanvasWorktreeOperationCommands,
+  useReadCanvasDocument,
+} from '../../../store/canvasStoreContext'
 
 export function useWorkspaceCanvasSpaceUi({
   workspacePath,
@@ -21,7 +25,6 @@ export function useWorkspaceCanvasSpaceUi({
     selectedNodes: Node<TerminalNodeData>[],
   ) => void
 }): {
-  spaceWorktreeOperations: SpaceWorktreeOperationState[]
   onCanvasClick: () => void
   onPaneClick: (event: React.MouseEvent | MouseEvent) => void
   onPaneContextMenu: (event: React.MouseEvent | MouseEvent) => void
@@ -29,18 +32,15 @@ export function useWorkspaceCanvasSpaceUi({
   onSelectionContextMenu: (event: React.MouseEvent, selectedNodes: Node<TerminalNodeData>[]) => void
   openSpaceActionMenu: (spaceId: string, anchor: { x: number; y: number }) => void
   copySpacePath: (spaceId: string) => Promise<void>
-  openSpacePath: (spaceId: string, openerId: WorkspacePathOpenerId) => Promise<void>
+  openSpacePath: (spaceId: string, openerId: WorkspacePathOpenerRef) => Promise<void>
   openSpaceCreateWorktree: (spaceId: string, anchor: { x: number; y: number }) => void
   openSpaceArchive: (spaceId: string, anchor: { x: number; y: number }) => void
   closeSpaceWorktree: (operationId: string) => void
   setSpaceWorktreeOperationPhase: (operationId: string, phase: SpaceWorktreeOperationPhase) => void
 } {
   const ui = useCanvasUiCommands()
+  const operations = useCanvasWorktreeOperationCommands()
   const readDocument = useReadCanvasDocument()
-  const [spaceWorktreeOperations, setSpaceWorktreeOperations] = useState<
-    SpaceWorktreeOperationState[]
-  >([])
-  const nextSpaceWorktreeOperationIdRef = useRef(0)
 
   const resolveSpacePath = useCallback(
     (spaceId: string): string => {
@@ -123,15 +123,24 @@ export function useWorkspaceCanvasSpaceUi({
   )
 
   const openSpacePath = useCallback(
-    async (spaceId: string, openerId: WorkspacePathOpenerId) => {
+    async (spaceId: string, openerId: WorkspacePathOpenerRef) => {
       const openPath = window.opencoveApi?.workspace?.openPath
       if (typeof openPath !== 'function') {
         return
       }
 
-      await openPath({ path: resolveSpacePath(spaceId), openerId })
+      const path = resolveSpacePath(spaceId)
+      // Only a custom target uses the project root ({projectRoot}) and the mount, which Main uses to
+      // decide whether the Space is on this computer; built-ins are called as before.
+      const mountId =
+        readDocument().spaces.find(candidate => candidate.id === spaceId)?.targetMountId ?? null
+      await openPath(
+        openerId.startsWith('custom:')
+          ? { path, openerId, projectRoot: workspacePath, mountId }
+          : { path, openerId },
+      )
     },
-    [resolveSpacePath],
+    [readDocument, resolveSpacePath, workspacePath],
   )
 
   const openSpaceWorktreeOperation = useCallback(
@@ -141,20 +150,9 @@ export function useWorkspaceCanvasSpaceUi({
       anchor: { x: number; y: number },
     ) => {
       ui.closeSpaceActionMenu()
-      const operationId = `space-worktree-${nextSpaceWorktreeOperationIdRef.current}`
-      nextSpaceWorktreeOperationIdRef.current += 1
-      setSpaceWorktreeOperations(previous => [
-        ...previous.filter(operation => operation.phase === 'running'),
-        {
-          id: operationId,
-          spaceId,
-          initialViewMode,
-          anchor,
-          phase: 'draft',
-        },
-      ])
+      operations.open(spaceId, initialViewMode, anchor)
     },
-    [ui],
+    [operations, ui],
   )
 
   const openSpaceCreateWorktree = useCallback(
@@ -171,25 +169,10 @@ export function useWorkspaceCanvasSpaceUi({
     [openSpaceWorktreeOperation],
   )
 
-  const closeSpaceWorktree = useCallback((operationId: string) => {
-    setSpaceWorktreeOperations(previous =>
-      previous.filter(operation => operation.id !== operationId),
-    )
-  }, [])
-
-  const setSpaceWorktreeOperationPhase = useCallback(
-    (operationId: string, phase: SpaceWorktreeOperationPhase) => {
-      setSpaceWorktreeOperations(previous =>
-        previous.map(operation =>
-          operation.id === operationId ? { ...operation, phase } : operation,
-        ),
-      )
-    },
-    [],
-  )
+  const closeSpaceWorktree = operations.close
+  const setSpaceWorktreeOperationPhase = operations.setPhase
 
   return {
-    spaceWorktreeOperations,
     onCanvasClick,
     onPaneClick,
     onPaneContextMenu,

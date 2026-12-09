@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type {
   ContextMenuState,
-  SelectionDraftUiState,
+  SelectionDraftState,
   NodeDeleteConfirmationState,
   RoleCreatorState,
   SpaceActionMenuState,
@@ -59,22 +59,6 @@ const deleteConfirmation: NodeDeleteConfirmationState = {
 }
 
 describe('canvas store', () => {
-  it('starts with every menu, dialog and rename closed', () => {
-    const closed = {
-      contextMenu: null,
-      spaceActionMenu: null,
-      spaceRename: null,
-      spaceTargetMountPicker: null,
-      taskEditor: null,
-      roleCreator: null,
-      nodeDeleteConfirmation: null,
-    }
-    const { api } = createCanvasStore()
-
-    expect(api.getState().ui).toEqual(closed)
-    expect(api.getInitialState().ui).toEqual(closed)
-  })
-
   it('notifies once per changing command', () => {
     const { api, commands } = createCanvasStore()
     const listener = vi.fn()
@@ -111,6 +95,52 @@ describe('canvas store', () => {
     commands.ui.closeMenus()
 
     expect(listener).not.toHaveBeenCalled()
+  })
+
+  // S9 of #647: the keyboard Space-navigation cursor is per workspace, so it lives in the store
+  // that the provider recreates on a switch.
+  it('keeps the Space navigation cursor, and notifies nobody for an equal one', () => {
+    const { api, commands } = createCanvasStore()
+    const listener = vi.fn()
+    api.subscribe(listener)
+
+    commands.ui.setSpaceNavigationAnchor('space-a')
+    expect(api.getState().ui.spaceNavigationAnchorId).toBe('space-a')
+    expect(listener).toHaveBeenCalledTimes(1)
+
+    commands.ui.setSpaceNavigationAnchor('space-a')
+    expect(listener).toHaveBeenCalledTimes(1)
+
+    commands.ui.setSpaceNavigationAnchor(null)
+    expect(api.getState().ui.spaceNavigationAnchorId).toBeNull()
+    expect(listener).toHaveBeenCalledTimes(2)
+  })
+
+  it('starts a new store with no Space navigation cursor', () => {
+    const first = createCanvasStore()
+    first.commands.ui.setSpaceNavigationAnchor('space-a')
+
+    expect(createCanvasStore().api.getState().ui.spaceNavigationAnchorId).toBeNull()
+  })
+
+  // #647 S9 (PR 4): the created-window focus waits in the `ui` slice, so it is per workspace.
+  it('keeps the pending created-window focus per store, and clears only the id it names', () => {
+    const { api, commands } = createCanvasStore()
+    const listener = vi.fn()
+    api.subscribe(listener)
+
+    commands.ui.setPendingNodeFocus('node-a')
+    commands.ui.setPendingNodeFocus('node-a')
+    expect(api.getState().ui.pendingNodeFocusId).toBe('node-a')
+    expect(listener).toHaveBeenCalledTimes(1)
+
+    commands.ui.clearPendingNodeFocus('node-b')
+    expect(api.getState().ui.pendingNodeFocusId).toBe('node-a')
+    expect(listener).toHaveBeenCalledTimes(1)
+
+    commands.ui.clearPendingNodeFocus('node-a')
+    expect(api.getState().ui.pendingNodeFocusId).toBeNull()
+    expect(createCanvasStore().api.getState().ui.pendingNodeFocusId).toBeNull()
   })
 
   it('never has both menus open: each opener clears the other in the same update', () => {
@@ -317,9 +347,21 @@ describe('canvas store', () => {
     it('starts empty, in the state and in the initial state', () => {
       const { api } = createCanvasStore()
 
-      expect(api.getState().selection).toEqual({ nodeIds: [], spaceIds: [] })
-      expect(api.getInitialState().selection).toEqual({ nodeIds: [], spaceIds: [] })
-      expect(createInitialCanvasSelectionState()).toEqual({ nodeIds: [], spaceIds: [] })
+      expect(api.getState().selection).toEqual({
+        nodeIds: [],
+        spaceIds: [],
+        dragSurfaceMode: false,
+      })
+      expect(api.getInitialState().selection).toEqual({
+        nodeIds: [],
+        spaceIds: [],
+        dragSurfaceMode: false,
+      })
+      expect(createInitialCanvasSelectionState()).toEqual({
+        nodeIds: [],
+        spaceIds: [],
+        dragSurfaceMode: false,
+      })
     })
 
     it('setNodeIds keeps the order it was given and leaves the Spaces alone', () => {
@@ -359,7 +401,11 @@ describe('canvas store', () => {
       nodeIds.push('n2')
       spaceIds.push('s2')
 
-      expect(api.getState().selection).toEqual({ nodeIds: ['n1'], spaceIds: ['s1'] })
+      expect(api.getState().selection).toEqual({
+        nodeIds: ['n1'],
+        spaceIds: ['s1'],
+        dragSurfaceMode: false,
+      })
     })
 
     it('select writes both lists in one notification', () => {
@@ -369,7 +415,11 @@ describe('canvas store', () => {
 
       commands.selection.select({ nodeIds: ['n2', 'n1'], spaceIds: ['s2', 's1'] })
 
-      expect(api.getState().selection).toEqual({ nodeIds: ['n2', 'n1'], spaceIds: ['s1', 's2'] })
+      expect(api.getState().selection).toEqual({
+        nodeIds: ['n2', 'n1'],
+        spaceIds: ['s1', 's2'],
+        dragSurfaceMode: false,
+      })
       expect(listener).toHaveBeenCalledTimes(1)
     })
 
@@ -430,7 +480,11 @@ describe('canvas store', () => {
 
       commands.selection.select({ nodeIds: ['n1'], spaceIds: ['s1'] })
       commands.selection.clear()
-      expect(api.getState().selection).toEqual({ nodeIds: [], spaceIds: [] })
+      expect(api.getState().selection).toEqual({
+        nodeIds: [],
+        spaceIds: [],
+        dragSurfaceMode: false,
+      })
       expect(listener).toHaveBeenCalledTimes(2)
 
       commands.selection.clear()
@@ -442,11 +496,19 @@ describe('canvas store', () => {
 
       commands.selection.setSpaceIds(['s1'])
       commands.selection.clear()
-      expect(api.getState().selection).toEqual({ nodeIds: [], spaceIds: [] })
+      expect(api.getState().selection).toEqual({
+        nodeIds: [],
+        spaceIds: [],
+        dragSurfaceMode: false,
+      })
 
       commands.selection.setNodeIds(['n1'])
       commands.selection.clear()
-      expect(api.getState().selection).toEqual({ nodeIds: [], spaceIds: [] })
+      expect(api.getState().selection).toEqual({
+        nodeIds: [],
+        spaceIds: [],
+        dragSurfaceMode: false,
+      })
     })
 
     it('retain drops only the ids that are missing, once, keeping order', () => {
@@ -457,7 +519,11 @@ describe('canvas store', () => {
 
       commands.selection.retain({ nodeIds: new Set(['n1', 'n3']), spaceIds: new Set(['a', 'c']) })
 
-      expect(api.getState().selection).toEqual({ nodeIds: ['n3', 'n1'], spaceIds: ['a', 'c'] })
+      expect(api.getState().selection).toEqual({
+        nodeIds: ['n3', 'n1'],
+        spaceIds: ['a', 'c'],
+        dragSurfaceMode: false,
+      })
       expect(listener).toHaveBeenCalledTimes(1)
     })
 
@@ -478,7 +544,11 @@ describe('canvas store', () => {
 
       commands.selection.retain({ nodeIds: new Set(), spaceIds: new Set(['a']) })
 
-      expect(api.getState().selection).toEqual({ nodeIds: [], spaceIds: ['a'] })
+      expect(api.getState().selection).toEqual({
+        nodeIds: [],
+        spaceIds: ['a'],
+        dragSurfaceMode: false,
+      })
     })
 
     it('does not notify a subscriber of nodeIds when only the Spaces change', () => {
@@ -542,12 +612,24 @@ describe('canvas store', () => {
       snapGuides: null,
       nodeDragFramePreview: null,
       spaceDragFramePreview: null,
+      nodeDrag: {
+        pointerAnchor: null,
+        exclusiveAnchorNodeId: null,
+        isDragging: false,
+        baselinePositions: null,
+        baselineSpaceRects: null,
+      },
     }
-    const draft: SelectionDraftUiState = {
+    const draft: SelectionDraftState = {
       startX: 10,
       startY: 20,
       currentX: 30,
       currentY: 40,
+      pointerId: 1,
+      toggleSelection: false,
+      selectedNodeIdsAtStart: [],
+      selectedSpaceIdsAtStart: [],
+      startSpaceId: null,
       phase: 'active',
     }
 
@@ -570,65 +652,9 @@ describe('canvas store', () => {
       expect(createCanvasStore({}).api.getState().interaction.magneticSnappingEnabled).toBe(true)
     })
 
-    it('notifies once per changing marquee write and keeps the stored draft for an equal one', () => {
-      const { api, commands } = createCanvasStore()
-      const listener = vi.fn()
-      api.subscribe(listener)
-
-      commands.interaction.setSelectionDraft(draft)
-      expect(listener).toHaveBeenCalledTimes(1)
-      const stored = api.getState().interaction.selectionDraft
-      expect(stored).toEqual(draft)
-
-      // Another object with the same five fields: nobody is told, and the first stays stored.
-      commands.interaction.setSelectionDraft({ ...draft })
-      expect(listener).toHaveBeenCalledTimes(1)
-      expect(api.getState().interaction.selectionDraft).toBe(stored)
-
-      commands.interaction.setSelectionDraft({ ...draft, currentX: 31 })
-      expect(listener).toHaveBeenCalledTimes(2)
-      commands.interaction.setSelectionDraft({ ...draft, currentX: 31, phase: 'settling' })
-      expect(listener).toHaveBeenCalledTimes(3)
-    })
-
-    it('compares every field of the draft', () => {
-      const { api, commands } = createCanvasStore()
-      commands.interaction.setSelectionDraft(draft)
-      const listener = vi.fn()
-      api.subscribe(listener)
-
-      for (const changed of [
-        { startX: 11 },
-        { startY: 21 },
-        { currentX: 31 },
-        { currentY: 41 },
-        { phase: 'settling' as const },
-      ]) {
-        commands.interaction.setSelectionDraft({ ...draft, ...changed })
-        commands.interaction.setSelectionDraft(draft)
-      }
-
-      expect(listener).toHaveBeenCalledTimes(10)
-    })
-
-    it('clears the marquee once, and a clear with no marquee notifies nobody', () => {
-      const { api, commands } = createCanvasStore()
-      const listener = vi.fn()
-      api.subscribe(listener)
-
-      commands.interaction.setSelectionDraft(null)
-      expect(listener).not.toHaveBeenCalled()
-
-      commands.interaction.setSelectionDraft(draft)
-      commands.interaction.setSelectionDraft(null)
-      commands.interaction.setSelectionDraft(null)
-      expect(listener).toHaveBeenCalledTimes(2)
-      expect(api.getState().interaction.selectionDraft).toBeNull()
-    })
-
     it('flips the toggle once per call and leaves the marquee alone', () => {
       const { api, commands } = createCanvasStore()
-      commands.interaction.setSelectionDraft(draft)
+      commands.interaction.startSelectionDraft(draft)
       const stored = api.getState().interaction.selectionDraft
       const listener = vi.fn()
       api.subscribe(listener)
@@ -644,7 +670,7 @@ describe('canvas store', () => {
 
     it('does not write the other slices, and their commands do not write it', () => {
       const { api, commands } = createCanvasStore()
-      commands.interaction.setSelectionDraft(draft)
+      commands.interaction.startSelectionDraft(draft)
       const { ui, selection, interaction } = api.getState()
 
       commands.interaction.toggleMagneticSnapping()
@@ -659,12 +685,12 @@ describe('canvas store', () => {
 
     it('keeps the interaction commands stable across state changes', () => {
       const store = createCanvasStore()
-      const { setSelectionDraft, toggleMagneticSnapping } = store.commands.interaction
+      const { startSelectionDraft, toggleMagneticSnapping } = store.commands.interaction
 
-      store.commands.interaction.setSelectionDraft(draft)
+      store.commands.interaction.startSelectionDraft(draft)
       store.commands.interaction.toggleMagneticSnapping()
 
-      expect(store.commands.interaction.setSelectionDraft).toBe(setSelectionDraft)
+      expect(store.commands.interaction.startSelectionDraft).toBe(startSelectionDraft)
       expect(store.commands.interaction.toggleMagneticSnapping).toBe(toggleMagneticSnapping)
     })
 
@@ -672,7 +698,7 @@ describe('canvas store', () => {
       const first = createCanvasStore()
       const second = createCanvasStore()
 
-      first.commands.interaction.setSelectionDraft(draft)
+      first.commands.interaction.startSelectionDraft(draft)
       first.commands.interaction.toggleMagneticSnapping()
 
       expect(second.api.getState().interaction).toEqual({

@@ -1,12 +1,15 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback } from 'react'
 import type { Edge, Node, ReactFlowInstance } from '@xyflow/react'
 import type { TranslateFn } from '@app/renderer/i18n'
 import { resolveSpaceWorkingDirectory } from '@contexts/space/application/resolveSpaceWorkingDirectory'
 import type { TerminalNodeData, WorkspaceSpaceRect, WorkspaceSpaceState } from '../../../types'
-import type { SpaceWorktreeMismatchDropWarningState } from '../types'
 import { computeBoundingRect } from './useSpaceOwnership.helpers'
 import { resolveSpaceAtPoint as resolveSpaceAtPointFromHelpers } from './useSpaceOwnership.drop.helpers'
-import { useReadCanvasDocument } from '../../../store/canvasStoreContext'
+import {
+  useCanvasShown,
+  useCanvasUiCommands,
+  useReadCanvasDocument,
+} from '../../../store/canvasStoreContext'
 import { useCanvasNodeWriter } from './useCanvasNodeWriter'
 
 function normalizeComparablePath(pathValue: string): string {
@@ -46,31 +49,30 @@ export function useWorkspaceCanvasSpaceOwnershipWorktreeWarning({
   t: TranslateFn
 }): {
   requestWorktreeMismatchDropWarning: (input: SpaceOwnershipWarningRequest) => boolean
-  spaceWorktreeMismatchDropWarning: SpaceWorktreeMismatchDropWarningState | null
   cancelSpaceWorktreeMismatchDropWarning: () => void
   continueSpaceWorktreeMismatchDropWarning: () => void
 } {
   const readDocument = useReadCanvasDocument()
   const { updateNodes } = useCanvasNodeWriter()
-  const pendingWorktreeMismatchDropRef = useRef<SpaceOwnershipDropInput | null>(null)
-  const [spaceWorktreeMismatchDropWarning, setSpaceWorktreeMismatchDropWarning] =
-    useState<SpaceWorktreeMismatchDropWarningState | null>(null)
+  const ui = useCanvasUiCommands()
+  const shown = useCanvasShown()
 
+  // The warning and the drop it would apply are one value of the canvas store's `ui` slice, which a
+  // workspace switch replaces: the warning cannot outlive the workspace that started the drop, so no
+  // effect has to cancel it (#774). A Continue still held by the old workspace's dialog resolves that
+  // store's value, and applies nothing once the canvas is no longer shown.
   const cancelSpaceWorktreeMismatchDropWarning = useCallback(() => {
-    pendingWorktreeMismatchDropRef.current = null
-    setSpaceWorktreeMismatchDropWarning(null)
-  }, [])
+    ui.resolveWorktreeMismatchDrop()
+  }, [ui])
 
   const continueSpaceWorktreeMismatchDropWarning = useCallback(() => {
-    const pending = pendingWorktreeMismatchDropRef.current
-    pendingWorktreeMismatchDropRef.current = null
-    setSpaceWorktreeMismatchDropWarning(null)
-    if (!pending) {
+    const pending = ui.resolveWorktreeMismatchDrop()
+    if (!pending || !shown()) {
       return
     }
 
     applyOwnershipForDrop(pending, { allowDirectoryMismatch: true })
-  }, [applyOwnershipForDrop])
+  }, [applyOwnershipForDrop, shown, ui])
 
   const requestWorktreeMismatchDropWarning = useCallback(
     ({
@@ -178,23 +180,24 @@ export function useWorkspaceCanvasSpaceOwnershipWorktreeWarning({
         return false
       }
 
-      pendingWorktreeMismatchDropRef.current = {
-        draggedNodeIds,
-        draggedNodePositionById,
-        dragStartNodePositionById,
-        dragStartAllNodePositionById,
-        dragStartSpaceRectById,
-        dropFlowPoint,
-        spaceRectOverrideById,
-      }
-
-      setSpaceWorktreeMismatchDropWarning({
-        spaceId: targetSpace?.id ?? '__workspace-root__',
-        spaceName: targetSpace?.name ?? t('worktree.workspaceRoot'),
-        agentCount,
-        terminalCount,
-        anchor: reactFlow.flowToScreenPosition(dropTargetPoint),
-      })
+      ui.openWorktreeMismatchDrop(
+        {
+          spaceId: targetSpace?.id ?? '__workspace-root__',
+          spaceName: targetSpace?.name ?? t('worktree.workspaceRoot'),
+          agentCount,
+          terminalCount,
+          anchor: reactFlow.flowToScreenPosition(dropTargetPoint),
+        },
+        {
+          draggedNodeIds,
+          draggedNodePositionById,
+          dragStartNodePositionById,
+          dragStartAllNodePositionById,
+          dragStartSpaceRectById,
+          dropFlowPoint,
+          spaceRectOverrideById,
+        },
+      )
 
       const nodeIdSet = new Set(draggedNodeIds)
       updateNodes(
@@ -234,6 +237,7 @@ export function useWorkspaceCanvasSpaceOwnershipWorktreeWarning({
       readDocument,
       resolveDropTargetSpaceAtPoint,
       t,
+      ui,
       updateNodes,
       workspacePath,
     ],
@@ -241,7 +245,6 @@ export function useWorkspaceCanvasSpaceOwnershipWorktreeWarning({
 
   return {
     requestWorktreeMismatchDropWarning,
-    spaceWorktreeMismatchDropWarning,
     cancelSpaceWorktreeMismatchDropWarning,
     continueSpaceWorktreeMismatchDropWarning,
   }

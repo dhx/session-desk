@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useEffect } from 'react'
 import { act } from '@testing-library/react'
 import type { Node } from '@xyflow/react'
 import { vi } from 'vitest'
@@ -33,28 +33,25 @@ export type DragContext = CanvasNodeStoreContext | RuntimeCanvasContext
 
 export function useDragUnderTest({ workspaceId, canvasState, nodeStore, publishers }: DragContext) {
   const nodeDragSession = useWorkspaceCanvasNodeDragSession({ workspaceId })
-  // The window whose selection a drag start replaced; null until a test says otherwise.
-  const exclusiveNodeDragAnchorIdRef = useRef<string | null>(null)
-  const apply = useWorkspaceCanvasApplyNodeChanges({
+  const { applyChanges: apply, abortDragIfGrabbedWindowGone } = useWorkspaceCanvasApplyNodeChanges({
     onNodesChange: publishers.publishLiveNodesChange,
     onNodesCommit: publishers.commitNodesChange,
     onNodesRelease: publishers.commitNodesRelease,
-    onSelectedNodeIdsChange: canvasState.syncSelectedNodeIds,
     clearAgentLaunchToken: nodeStore.clearAgentLaunchToken,
     normalizePosition: nodeStore.normalizePosition,
     applyPendingScrollbacks: nodeStore.applyPendingScrollbacks,
-    nodes: canvasState.flowNodes,
-    isNodeDraggingRef: nodeStore.isNodeDraggingRef,
-    exclusiveNodeDragAnchorIdRef,
     nodeDragSession,
   })
+  // What `CanvasEffects` does with the committed nodes it subscribes to.
+  useEffect(() => {
+    abortDragIfGrabbedWindowGone(canvasState.flowNodes)
+  }, [abortDragIfGrabbedWindowGone, canvasState.flowNodes])
   // What the flow host renders: the committed view with the overlay applied.
   const liveNodes = useCanvasInteraction(selectLiveNodes)
   const shown = applyLiveNodes(canvasState.flowNodes, liveNodes)
   return {
     apply,
     nodeDragSession,
-    exclusiveNodeDragAnchorIdRef,
     selection: useCanvasSelectionCommands(),
     readInteraction: useReadCanvasInteraction(),
     interactionCommands: useCanvasInteractionCommands(),
@@ -89,10 +86,18 @@ export function setupNodeDrag(
   options: { spaces?: WorkspaceSpaceState[]; magneticSnapping?: boolean } = {},
 ) {
   const harness = createCanvasDocumentHarness({ nodes, spaces: options.spaces })
+  let shown = harness.workspaceId
   const view = renderCanvasNodeStore(harness, {
     extend: useDragUnderTest,
     magneticSnapping: options.magneticSnapping,
+    shownWorkspaceId: () => shown,
   })
+  /** Shows another workspace: the canvas store provider replaces the store in the same render. */
+  const switchTo = (workspaceId: string) =>
+    act(() => {
+      shown = workspaceId
+      view.rerender()
+    })
   const runFrames = stubFrames()
   /** The y of node `id` as the host shows it, as the document holds it, and in the overlay. */
   const yOf = {
@@ -108,10 +113,12 @@ export function setupNodeDrag(
   }
   /** Tells the session which window the pointer grabbed, as the canvas's drag start does. */
   const grab = (nodeId: string) => {
-    view.result.current.nodeDragSession.nodeDragPointerAnchorRef.current = {
-      nodeId,
-      offset: { x: 0, y: 0 },
-    }
+    act(() =>
+      view.result.current.interactionCommands.setNodeDragAnchor({
+        nodeId,
+        offset: { x: 0, y: 0 },
+      }),
+    )
   }
-  return { harness, view, runFrames, yOf, liveIds, grab }
+  return { harness, view, runFrames, yOf, liveIds, grab, switchTo }
 }

@@ -104,7 +104,8 @@ See [CLI documentation](docs/cli/README.md) or `opencove skill read` for details
 
 #### Prerequisites
 - Node.js `>= 22.12.0`
-- pnpm `9.6.0`
+- pnpm `12`, the version pinned in `packageManager` of `package.json`. Run `corepack enable` once and the pinned pnpm is used.
+- Python 3 and a C/C++ toolchain (`make`, `g++`), which `node-gyp` needs to build the native modules (`node-pty`, `better-sqlite3`).
 - (Recommended) `Claude Code` or `Codex` installed, to try the agent workflows.
 
 #### Build Instructions

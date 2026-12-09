@@ -14,3 +14,8 @@ export { resolveCanvasFocusTargetForNodeControl } from './nodeControl/nodeContro
 export type { SpaceLocatorResolverDeps } from './nodeControl/spaceLocator'
 export type { NodeControlAppStateStore } from './nodeControl/nodeControlState'
 export { isReadableNodeKind, toCanvasNodeSummary } from './nodeControl/nodeDtos'
+export { recordAgentSessionExits, type AgentSessionExitRecord } from './nodeControl/nodeSessionExit'
+export {
+  recordTerminalGeometries,
+  type TerminalGeometryRecord,
+} from './nodeControl/nodeTerminalGeometry'

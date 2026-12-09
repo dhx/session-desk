@@ -20,8 +20,8 @@ const runPlanner = (...args: string[]) =>
 
 // Each planner run lists the whole Playwright inventory, which takes seconds on a loaded machine.
 describe('E2E shard counts', { timeout: 60_000 }, () => {
-  it('has one frozen owner: four Ubuntu shards, three macOS shards', () => {
-    expect(E2E_SHARD_COUNTS).toEqual({ ubuntu: 4, macos: 3 })
+  it('has one frozen owner: five Ubuntu shards, three macOS shards', () => {
+    expect(E2E_SHARD_COUNTS).toEqual({ ubuntu: 5, macos: 3 })
     expect(Object.isFrozen(E2E_SHARD_COUNTS)).toBe(true)
   })
 
@@ -73,9 +73,22 @@ describe('E2E shard counts', { timeout: 60_000 }, () => {
         .filter(Boolean)
         .map((block: string) => [block.split(':')[0], block]),
     )
-    expect(blocks.ubuntu).toContain('shard 4/4')
+    expect(blocks.ubuntu).toContain('shard 5/5')
     expect(blocks.macos).toContain('shard 3/3')
     expect(blocks.macos).not.toContain('shard 4/4')
+  })
+
+  it('names the macOS shard with the least planned time for the checks of a push run', () => {
+    const named = runPlanner('--os', 'macos', '--lowest-shard')
+    expect(named.status).toBe(0)
+    const plan = JSON.parse(runPlanner('--os', 'macos', '--json').stdout)
+    const least = Math.min(
+      ...plan.shards.map((shard: { estimatedMs: number }) => shard.estimatedMs),
+    )
+    const expected = plan.shards.find(
+      (shard: { estimatedMs: number }) => shard.estimatedMs === least,
+    )
+    expect(Number(named.stdout)).toBe(expected.shard)
   })
 })
 
@@ -174,7 +187,7 @@ describe('duration-weighted E2E shards', () => {
       OPENCOVE_E2E_JSON_REPORT: 'artifacts/e2e-durations/ubuntu-1.json',
     }
     const invocation = shardInvocation(plan, 'ubuntu', 1, 2, env)
-    expect(invocation?.args).toEqual(['test:e2e', '--', fileFilter(file('a')), '--max-failures=2'])
+    expect(invocation?.args).toEqual(['test:e2e', fileFilter(file('a')), '--max-failures=2'])
     expect(invocation?.env).toMatchObject(env)
     expect(JSON.parse(invocation!.env.OPENCOVE_E2E_SHARD_PLAN)).toEqual({
       os: 'ubuntu',

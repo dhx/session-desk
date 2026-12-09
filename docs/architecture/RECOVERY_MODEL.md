@@ -109,6 +109,40 @@ Renderer 不拥有恢复判定。它消费 worker result，展示 placeholder/re
     `remote_worker_unavailable`，不得把 remote cwd 交给 Home Worker。
 12. Web listener/auth generation 不是 terminal restart source；Web access apply、rollback、drain 或
     revocation 都不得运行 Worker terminal shutdown/recovery sequence。
+13. Agent 的退出事实（`status` 为 `exited`/`failed`、`exitCode`、`endedAt`）只由观察到该 PTY 退出的
+    Worker 写入，且只写当时仍持有该 session 的节点；节点持有该 session 期间，renderer 的保存不得
+    替换这些字段。旧 Worker 不声明 `features.agentExitObservationV1` 时由 renderer 兼容写入。
+14. 存活 session 的 `terminalGeometry` 只由提交该几何的 Worker（`PtyStreamHub`）根据观察写入共享文档：按
+    session 取最新值，经 400 ms trailing（首个脏项起最长 1 s）合并为一次 CAS 写；写失败或冲突耗尽的条目
+    在同一 timer 上重试（连续最多 5 次，之后等下一次已提交 state 的 `reconcile`）；优雅关闭时在 store
+    关闭前 flush（包括保留和失败的条目）。Renderer 不根据观察写入，也不改 store；旧 Worker 不声明
+    `features.terminalGeometryObservationV1` 时由 renderer 兼容写入。Renderer 只把 `terminalGeometry` 作为它
+    自己启动的 session 的启动输入写入，且只在这些路径上：创建、launch、relaunch、resume
+    （`useAgentNodeLifecycle`、`useRoleActions.run`、`useTaskActions.agentSession.{run,resume}`），
+    prepare/publish 投影（`runtimeSessionBinding.ts`，在共享 state 确认绑定前保留启动方的投影），以及
+    hydration 保存的 prepared 值（仅当文档没有该值时才与文档不同）。启动或 hydration 的值在合并中胜过
+    Worker 首次记录的值是已接受的竞态：尺寸在下一次提交前偏旧。只有拥有 PTY session 的 node kind
+    （`nodeKindHostsPtySession`）会被写，空白 `sessionId` 不匹配任何节点。
+15. 绑定了 Worker 持有的 session 的 plain terminal（`nodeKindHasWorkerScrollback`）的 live scrollback 只由该
+    Worker 的 terminal recovery 持久化。每一个已提交的 state（不论哪个写入者提交：renderer 保存、
+    `node.create`、managed Claude 激活、raw 写入，以及启动读取）都经 `onCommitted` 触发一次串行 reconcile
+    （`terminalRecoveryCommitObserver`），最新 state 优先；`(node, session, running|exited, endpointId)`
+    集合与上次成功的 reconcile 相同且无未解析路由时跳过。已退出的 session 以 `final` candidate 入账：没有
+    匹配记录时 reserve、checkpoint、retire 一次，有则不写。running 路由不可观察时保留该节点并按 1 s 起翻倍、
+    30 s 封顶的退避重试，新 state、freeze 或 dispose 取消重试。`restoreTerminalSession` 建立的 binding 受保
+    护：它复用文档已命名的 session id（Worker 不会把它写入文档），因此直到某个已提交 state 命名该 session、
+    或移除该节点（或 hub 不再持有该 session）之前，晚到的旧 state 既不绑定也不 retire 它；restore 进行中
+    的节点不参与 commit 驱动的 reconcile，且单个 restore 只 `align` 自己的 binding，不 retire 其它节点。
+    Worker 在 recovery 可用时声明 `features.terminalScrollbackCheckpointV1`；此时 renderer（Desktop 窗口和
+    Web tab）对绑定了 session 的 plain terminal 不再调用 `writeNodeScrollback`（挂载、hydration、resize、
+    unmount、非活动 workspace 路径均如此），renderer 的滚动 buffer 只是本地占位缓存。无 live session 的
+    节点（冷节点、空白 `sessionId`、旧数据迁移）以及旧 Worker 或 recovery 被禁用/降级的 Worker，仍由
+    renderer 兼容上传（`terminal-scrollback-renderer-writer`，需要只有 capability gate 能签发的 permit；
+    Worker 连接丢失或恢复时丢弃缓存的 capability，因为错误的 `true` 会丢数据）。关闭节点时的清空写入保留。
+    已接受的窗口：reconcile 是异步的，`node.create` 返回后到记录落盘前的几毫秒内 Worker 崩溃会丢这个刚创建的
+    终端；关闭期间 `freeze()` 之后到达的提交不再 reconcile，与上述崩溃窗口同类，同样已接受；`sync.writeState` 仍等待其 reconcile 完成后返回。Agent 节点不在此列：恢复存储不得制造 provider 对话历史。
+    旧 renderer 在节点首次 reserve 之前上传的 scrollback 会被归档为 `legacy:0` epoch，重启后可能重复显示
+    （已知竞态，仅旧 renderer 受影响，已在 #924 跟踪）。
 
 ## Ownership Table
 
@@ -123,15 +157,20 @@ Renderer 不拥有恢复判定。它消费 worker result，展示 placeholder/re
 | Managed SSH operation | runtime state | topology application operation owner | accepted prepare/repair + fenced phase/settlement | none; new prepare probes remote truth |
 | Endpoint overview/progress | UI projection | renderer endpoint overview projection owner | accepted overview + serialized queries | query Worker again |
 | endpoint/mount registry | durable fact | topology store | endpoint/mount commands | topology files |
-| Home Worker Web access intent | durable fact | serialized Home Worker config store | live Worker owner; Main only while Worker absent | `home-worker.json` |
+| Home Worker Web access intent | durable fact | serialized Home Worker config store | live Worker owner; Main only while holding the profile owner lock | `home-worker.json` |
 | Web listener/auth generation | runtime state | Worker Web access runtime | serialized apply/revoke | durable Web access intent |
 | task fields | durable fact | task/workspace model | task mutation | SQLite |
 | task-agent relation | durable fact | task/agent usecase | launch/bind/close mutation | SQLite |
 | agent session metadata | durable fact | agent/session owner | launch/resume/prepare | SQLite |
+| agent observed lifecycle (`status` exited/failed, `exitCode`, `endedAt`) | durable observation | Worker agent-exit recorder | PTY exit of the bound session, CAS on `sessionId` | SQLite; a Worker restart writes nothing and recovery publication replaces it |
+| abandoned conversation (`status = stopped`) | durable recovery outcome | Worker recovery | prepare fallback branch | SQLite; never resumed |
+| user's stop intent | durable fact | workspace owner | node deletion: UI Close (renderer) or `node.delete` (Worker; `opencove agent stop`) | SQLite; an absent node is never resumed |
+| turn history (ended-turn replies) | durable private data | executing Worker (registry + archive) | turn end of a member node | archive file; removed only by `agent history clear`, 30 days, 60 per node and the global caps. Close removes nothing |
 | terminal session metadata | durable fact | terminal/session owner | spawn/prepare/kill | SQLite/runtime registry |
-| terminal recovery generation/binding | durable fact | Worker terminal recovery owner | binding reconcile | `terminal_recovery_records` |
+| terminal recovery generation/binding | durable fact | Worker terminal recovery owner | reconcile on every committed state (any writer); restore `align` | `terminal_recovery_records` |
 | terminal presentation checkpoint/raw tail | durable fact | Worker terminal recovery owner | PTY output checkpoint + shutdown flush | `terminal_recovery_records` |
 | legacy terminal scrollback mirror | compatibility projection | Worker terminal recovery repository | atomic checkpoint mirror | `node_scrollback` |
+| renderer terminal scrollback upload (compat; no live session) | durable fact (compat) | renderer | `publishTerminalScrollback`: blank `sessionId`, or a Worker without `terminalScrollbackCheckpointV1` | `node_scrollback` |
 | terminal presentation snapshot | runtime state | Worker stream hub | PTY output reduction | Worker runtime |
 | PTY alive/exited | runtime observation | Worker runtime | PTY callbacks | none |
 | provider availability | runtime observation | agent executable resolver | host diagnostics query/probe | recompute |
@@ -162,6 +201,8 @@ Watcher/metadata:
 Close/delete:
 
 - Node deletion removes durable node and space membership.
+- Close has one path: the app's Close and the Worker's `node.delete` (so `opencove agent stop`, which closes agent windows only) remove the node, clean up its runtime and write the same task agent-session record. Plugin `stop` ends the session and keeps the window.
+- Removal keeps the node's ended-turn replies readable by full node ID, each for 30 days after it was recorded (Space archive and project removal too); the archive never revokes on removal.
 - Runtime cleanup is best-effort and must not block durable removal forever.
 - Forget/archive semantics must be explicit.
 - Space archive must calculate a target subtree first, then remove only those Spaces and nodes from durable state.
@@ -200,7 +241,8 @@ v11 stores one `terminal_recovery_records` row per terminal node:
 The repository commits archive envelope, checkpoint and raw tail in one immediate transaction. It
 mirrors a composed `archived static previews + current serialized checkpoint` stream into
 `node_scrollback` for legacy readers; app-state/renderer scrollback publishing must not overwrite a
-Worker-owned mirror. A generation, binding or checkpoint CAS failure is fail-closed; the stale
+Worker-owned mirror, and renderers connected to a Worker that advertises
+`terminalScrollbackCheckpointV1` do not upload scrollback for session-bound plain terminals at all (invariant 15). A generation, binding or checkpoint CAS failure is fail-closed; the stale
 writer cannot replace the newer record.
 
 Live visual recovery uses:
@@ -290,13 +332,14 @@ conversation history.
 - `tests/integration/recovery/useHydrateAppState.workerPrepare.spec.tsx`
 - `tests/contract/controlSurface/controlSurfaceHttpServer.sessionPrepareOrRevive.spec.ts`
 - `tests/contract/controlSurface/controlSurfaceHttpServer.sessionPrepareOrRevive.parallel.spec.ts`
-- `tests/contract/controlSurface/controlSurfaceHttpServer.terminalRecovery.spec.ts`
+- `tests/contract/controlSurface/controlSurfaceHttpServer.terminalRecovery.spec.ts`: a `node.create` terminal and a session that exited before any commit get records (invariant 15).
 - `tests/contract/controlSurface/controlSurfaceHttpServer.remoteTerminalRecovery.spec.ts`
 - `tests/contract/controlSurface/controlSurfaceHttpServer.nodeWorkerBindingRecovery.spec.ts`
 - `tests/contract/controlSurface/controlSurfaceHttpServer.transcriptShutdown.spec.ts`: a read-only transcript query that shutdown cancelled settles without publishing anything, and an accepted write still keeps disposal waiting until it is durable.
 - `tests/contract/controlSurface/remotePtyOverflowRecovery.loopback.spec.ts`
 - `tests/contract/platform/terminalRecovery.multiEpoch.spec.ts`
-- `tests/unit/terminalRecovery/`
+- `tests/unit/terminalRecovery/`: `terminalRecoveryCommitObserver.spec.ts`, `controlSurfaceTerminalRecoveryRuntime.restoreOwners.spec.ts`
+- `tests/integration/recovery/terminalScrollbackRendererWrites.spec.tsx`, `tests/unit/app/terminalScrollbackRendererWriter.guard.spec.ts`
 - Terminal presentation contract and multi-client control surface tests.
 
 The SQLite recovery contracts load `better-sqlite3` with Electron's native ABI. Run
@@ -305,9 +348,8 @@ runs the native gate separately.
 
 ## Local Worker persistence ownership
 
-- I1：一个 userData 最多只有一个 Worker 持有 persistence 写入权。Worker 在任何
-  userData 状态写入前获取 `opencove-worker-owner.lock.db` 的 SQLite EXCLUSIVE 锁；
-  连接保持打开直到 persistence 关闭，进程死亡由内核释放锁。
+- 每个 userData 只有一个 Desktop main（Electron single-instance lock）；第二个进程在 `whenReady` 工作开始前以 0 退出，并通知第一个进程聚焦窗口。
+- I1：一个 userData 最多只有一个进程持有该 profile 持久文件（`opencove.db`、`home-worker.json`）的写入权，即 `opencove-worker-owner.lock.db` SQLite EXCLUSIVE 锁的持有者。Worker 在任何读取或写入前获取并持有到退出；Main 只在修复过期文件或无 Worker 时离线修改 `home-worker.json` 时、经同一进程内闸门短暂获取，busy 时路由到活跃 Worker 或返回 `worker.unavailable`，从不等待。进程死亡由内核释放锁。旧版本 Desktop 仅凭旧的目录 lease 做离线写入时，不与新版本 Worker 的启动串行化（升级时应先停止旧版）。
 - I2：只有 owner 释放自己的锁。永久锁数据库不得删除；`opencove-worker.lock`
   仅是 discovery/upgrade metadata，包含 PID 和每次启动的 `instanceId`。
   release 仅在两者仍匹配时删除 metadata，且在删除完成后才关闭内核锁。
@@ -315,7 +357,10 @@ runs the native gate separately.
   返回 `worker.external_owner_unreachable`，不以健康检查失败推断死亡。
 - I4：Desktop 退出时先请求自己启动的 Worker 完成 drain 与 checkpoint flush，超过
   `LOCAL_WORKER_STOP_TIMEOUT_MS` 才强制终止。macOS/Linux 使用 SIGTERM；Windows 无协作信号，
-  使用与 CLI 相同的 IPC 请求；Worker 尚未 ready 或 IPC 已关闭时立即终止（无可 drain 的内容）。
+  使用 IPC 请求；Worker 尚未 ready 或 IPC 已关闭时立即终止（无可 drain 的内容）。`opencove worker stop`
+  在三个平台都先发送 owner-only 的 `worker.shutdown`（见 CONTROL_SURFACE.md），信号只是请求无法送达或超时后的回退。
+- I5：启动竞争中，持锁的赢家可能尚未发布连接文件。CLI 启动的输家最多等待约 3 秒，轮询赢家连接或锁释放
+  （打印连接并退出 0，或取得锁并启动），超时、连接不可达或不可复用才拒绝（退出 1）。Desktop 与 managed 启动者仍立即拒绝。
 
 | State | Class | Owner | Write entry | Restart source |
 | --- | --- | --- | --- | --- |
@@ -342,9 +387,24 @@ compare-then-delete 不能与旧版写入实现原子互斥。Windows 文件锁�
 
 ## Agent runtime state
 
-The executing Worker owns agent run-state decisions and turns. Durable `node.status` remains a UI
-projection and does not restore runtime authority. See [Agent run state](../agent/RUN_STATE.md) for
-incarnation fences, unknown/degraded semantics, turn completion and event recovery.
+The executing Worker owns agent run-state decisions and turns. See [Agent run state](../agent/RUN_STATE.md)
+for incarnation fences, unknown/degraded semantics, turn completion and event recovery.
+
+An agent node's persisted lifecycle has one meaning per value and one writer per fact:
+
+- **Exit truth (invariant 13).** `status` `exited`/`failed`, `exitCode` and `endedAt` are written only
+  by the Worker that observed the PTY exit (the agent-exit recorder on the multi-endpoint PTY
+  runtime), only for the node that still holds that session (CAS on `sessionId`), once, with the
+  Worker's clock. A renderer never replaces them while its node holds that session. The renderer
+  writes them only for a Worker that does not advertise `features.agentExitObservationV1`
+  (`@compat agent-exit-renderer-writer`). Exits caused by Worker shutdown are not recorded.
+- **Close is the only stop.** Recovery resumes an agent iff its node exists, its binding is verified
+  and its conversation was not abandoned. An exit, a kill or `session.stopNode` never changes that:
+  an exited agent left on the canvas is resumed at the next start. Closing the window ends it, and
+  `opencove agent stop` is that Close.
+- **`stopped` means "recovery abandoned this conversation; the window hosts a shell".** Only the
+  recovery fallback writes it (`isAgentConversationAbandoned`). It is not a user stop intent.
+- Terminal windows persist no lifecycle status.
 
 ### Session grant lifetime
 

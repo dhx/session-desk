@@ -17,6 +17,7 @@ import {
   type SpaceExplorerClipboardItem,
   type SpaceExplorerDeleteConfirmationState,
 } from './WorkspaceSpaceExplorerOverlay.operations'
+import type { DirectoryListing } from './WorkspaceDirectoryBrowser.listings'
 import { useSpaceExplorerOverlayMoveHistory } from './WorkspaceSpaceExplorerOverlay.moveHistory'
 import { resolveFilesystemApiForMount } from '../../../utils/mountAwareFilesystemApi'
 import { useDirectoryOperationScope } from './useDirectoryOperationScope'
@@ -37,9 +38,9 @@ export function useSpaceExplorerOverlayMutations({
   selectEntry,
   refresh,
   ensureEntryMutable,
-  setExpandedDirectoryUris,
+  expandDirectory,
   draggedEntryUri,
-  setDropTargetDirectoryUri,
+  setDropTarget,
 }: {
   t: TranslateFn
   rootUri: string
@@ -49,19 +50,16 @@ export function useSpaceExplorerOverlayMutations({
   setExplorerClipboard: (next: SpaceExplorerClipboardItem | null) => void
   closeContextMenu: () => void
   onShowMessage?: ShowWorkspaceCanvasMessage
-  directoryListings: Record<
-    string,
-    { entries: FileSystemEntry[]; isLoading: boolean; error: string | null }
-  >
+  directoryListings: Record<string, DirectoryListing>
   entriesByUri: Map<string, FileSystemEntry>
   selectedEntryUri: string | null
   selectedEntryKind: FileSystemEntry['kind'] | null
   selectEntry: (entry: FileSystemEntry | null) => void
   refresh: () => void
   ensureEntryMutable: (entry: FileSystemEntry) => boolean
-  setExpandedDirectoryUris: React.Dispatch<React.SetStateAction<Set<string>>>
+  expandDirectory: (uri: string) => void
   draggedEntryUri: string | null
-  setDropTargetDirectoryUri: React.Dispatch<React.SetStateAction<string | null>>
+  setDropTarget: (uri: string | null) => void
 }) {
   const isCurrentScope = useDirectoryOperationScope(rootUri, mountId)
   const clipboardRef = React.useRef(explorerClipboard)
@@ -121,10 +119,10 @@ export function useSpaceExplorerOverlayMutations({
       setCreateDraftName('')
       setCreateError(null)
       if (targetDirectoryUri !== rootUri) {
-        setExpandedDirectoryUris(previous => new Set(previous).add(targetDirectoryUri))
+        expandDirectory(targetDirectoryUri)
       }
     },
-    [closeContextMenu, resolveCreateBaseUri, rootUri, setExpandedDirectoryUris],
+    [closeContextMenu, resolveCreateBaseUri, rootUri, expandDirectory],
   )
 
   const submitCreate = React.useCallback(async (): Promise<void> => {
@@ -157,7 +155,7 @@ export function useSpaceExplorerOverlayMutations({
         return
       }
       if (createMode === 'directory') {
-        setExpandedDirectoryUris(previous => new Set(previous).add(baseUri))
+        expandDirectory(baseUri)
       }
       selectEntry({
         uri: targetUri,
@@ -189,7 +187,7 @@ export function useSpaceExplorerOverlayMutations({
     refresh,
     resolveCreateBaseUri,
     selectEntry,
-    setExpandedDirectoryUris,
+    expandDirectory,
     t,
   ])
   const startRename = React.useCallback(
@@ -314,7 +312,7 @@ export function useSpaceExplorerOverlayMutations({
       refresh,
       selectEntry,
       ensureEntryMutable,
-      setDropTargetDirectoryUri,
+      setDropTarget,
     })
 
   const copyPath = React.useCallback(
@@ -422,13 +420,13 @@ export function useSpaceExplorerOverlayMutations({
     (targetDirectoryUri: string) => {
       const entry = draggedEntryUri ? (entriesByUri.get(draggedEntryUri) ?? null) : null
       if (!entry || !ensureEntryMutable(entry)) {
-        setDropTargetDirectoryUri(null)
+        setDropTarget(null)
         return
       }
 
       void executeMove(entry, targetDirectoryUri)
     },
-    [draggedEntryUri, ensureEntryMutable, entriesByUri, executeMove, setDropTargetDirectoryUri],
+    [draggedEntryUri, ensureEntryMutable, entriesByUri, executeMove, setDropTarget],
   )
 
   return {

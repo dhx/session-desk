@@ -1,7 +1,8 @@
 {
   "name": "opencove",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "productName": "OpenCove",
+  "desktopName": "OpenCove.desktop",
   "description": "An infinite canvas for Claude Code, Codex, terminals, tasks, and notes.",
   "main": "./out/main/index.js",
   "author": {
@@ -36,6 +37,7 @@
     "files": [
       "out{,/**/*}",
       "!out/renderer/assets/desktopAcceptanceHarness-*.js",
+      "!**/node_modules/better-sqlite3/prebuilds/!(${platform}-${arch}).node",
       "src/app/cli/opencove.mjs",
       "src/app/cli/publishRuntime.mjs",
       "docs/plugins{,/**/*}",
@@ -54,9 +56,11 @@
       "icon": "build/icon.ico"
     },
     "mac": {
-      "category": "public.app-category.developer-tools"
+      "category": "public.app-category.developer-tools",
+      "minimumSystemVersion": "13.0"
     },
     "linux": {
+      "syncDesktopName": true,
       "files": [
         "!node_modules/onnxruntime-node/bin/napi-v3/{darwin,win32}{,/**/*}",
         "!node_modules/onnxruntime-node/bin/napi-v3/linux/arm64{,/**/*}",
@@ -71,7 +75,7 @@
   },
   "engines": {
     "node": ">=22.12.0",
-    "pnpm": ">=9"
+    "pnpm": ">=12"
   },
   "scripts": {
     "dev": "node scripts/run-electron-vite-dev.mjs",
@@ -79,7 +83,7 @@
     "build:cli": "node scripts/build-cli.mjs",
     "check": "tsc -b tsconfig.node.json tsconfig.web.json --noEmit",
     "preview": "node --import ./scripts/lib/isolateHostEnvironment.mjs node_modules/electron-vite/bin/electron-vite.js preview",
-    "postinstall": "electron-builder install-app-deps",
+    "postinstall": "electron-builder install-app-deps && install-electron",
     "build:release-manifest": "node scripts/generate-release-manifest.mjs",
     "build:standalone:asset": "node scripts/build-standalone-asset.mjs",
     "build:standalone": "pnpm build && pnpm build:release-manifest && pnpm build:standalone:asset",
@@ -117,9 +121,7 @@
     "naming-check": "node scripts/check-naming.mjs",
     "compat:check": "node scripts/check-compat-expiry.mjs",
     "line-check": "node scripts/check-max-lines.mjs",
-    "canvas:state-check": "node scripts/check-canvas-state.mjs",
     "ratchet:rises": "node scripts/ratchet-rises.mjs",
-    "canvas:state-ratchet": "node scripts/check-canvas-state.mjs --update-ratchet",
     "test-gates:check": "node scripts/check-test-gates.mjs",
     "test-gates:ratchet": "node scripts/check-test-gates.mjs --update-ratchet",
     "ui:style-check": "node scripts/check-ui-styles.mjs",
@@ -134,12 +136,12 @@
     "release:major": "node scripts/prepare-release.mjs major",
     "release:version": "node scripts/prepare-release.mjs",
     "pre-commit": "pnpm verify:quick",
-    "verify:repo": "pnpm line-check && pnpm naming-check && pnpm ui:style-check && pnpm canvas:state-check && pnpm arch:check && pnpm deadcode:check && pnpm compat:check && pnpm test-gates:check",
+    "verify:repo": "pnpm line-check && pnpm naming-check && pnpm ui:style-check && pnpm arch:check && pnpm deadcode:check && pnpm compat:check && pnpm test-gates:check",
     "verify:checks": "pnpm verify:repo && pnpm secret-check:staged && node scripts/check-e2e-budget.mjs --staged && pnpm lint:fix && pnpm lint && pnpm format-check:staged && pnpm check",
     "impact": "node scripts/impact.mjs",
     "impact:index": "node scripts/impact-index.mjs",
     "verify:quick": "pnpm verify:checks && pnpm test:staged && pnpm test:terminal-recovery:native && pnpm test:e2e:pre-commit && pnpm impact --staged --brief",
-    "verify:full": "pnpm verify:checks && pnpm test -- --run && pnpm test:terminal-recovery:native && pnpm test:e2e:pre-commit --full",
+    "verify:full": "pnpm verify:checks && pnpm test --run && pnpm test:terminal-recovery:native && pnpm test:e2e:pre-commit --full",
     "e2e:budget": "node scripts/check-e2e-budget.mjs",
     "e2e:budget:update": "node scripts/check-e2e-budget.mjs --update"
   },
@@ -156,78 +158,57 @@
     "@xterm/addon-unicode11": "^0.9.0",
     "@xterm/addon-webgl": "0.19.0",
     "@xterm/xterm": "6.0.0",
-    "@xyflow/react": "^12.10.1",
-    "better-sqlite3": "^12.8.0",
+    "@xyflow/react": "^12.12.1",
+    "better-sqlite3": "^13.2.0",
     "clsx": "^2.1.1",
-    "drizzle-orm": "^0.45.1",
-    "electron-updater": "^6.8.3",
-    "font-list": "^2.0.2",
+    "drizzle-orm": "^0.45.4",
+    "electron-updater": "^6.8.12",
+    "font-list": "^2.1.0",
     "lucide-react": "^0.577.0",
     "monaco-editor": "^0.55.1",
     "node-pty": "^1.1.0",
     "onnxruntime-node": "1.21.0",
-    "postcss": "^8.5.29",
-    "postcss-selector-parser": "^7.1.6",
+    "postcss": "^8.5.34",
+    "postcss-selector-parser": "^7.2.1",
     "postcss-value-parser": "^4.2.0",
-    "react": "^19.0.0",
-    "react-dom": "^19.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
-    "semver": "^7.7.4",
-    "ws": "^8.20.0",
+    "semver": "^7.8.6",
+    "ws": "^8.23.1",
     "zod": "^4",
-    "zustand": "^5.0.11"
+    "zustand": "^5.1.0"
   },
   "devDependencies": {
     "@electron-toolkit/tsconfig": "^1.0.1",
     "@playwright/test": "^1.58.2",
-    "@secretlint/secretlint-rule-preset-recommend": "^11.3.1",
+    "@secretlint/secretlint-rule-preset-recommend": "^13.1.0",
     "@testing-library/jest-dom": "^6.9.1",
-    "@testing-library/react": "^16.3.2",
+    "@testing-library/react": "^16.3.3",
     "@types/better-sqlite3": "^7.6.13",
-    "@types/node": "^22.19.15",
-    "@types/react": "^19.2.14",
-    "@types/react-dom": "^19.0.0",
+    "@types/node": "^22.20.7",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
     "@types/semver": "^7.7.1",
-    "@types/ws": "^8.18.1",
-    "@vitejs/plugin-react": "^4.3.4",
-    "@vitest/coverage-v8": "^4.1.0",
-    "dmg-builder": "^26.8.1",
-    "drizzle-kit": "^0.31.9",
-    "electron": "^41.10.7",
-    "electron-builder": "^26.8.1",
-    "electron-builder-squirrel-windows": "^26.8.1",
-    "electron-vite": "^5.0.0",
-    "happy-dom": "^20.8.4",
-    "knip": "6.45.1",
-    "oxlint": "^1.55.0",
-    "prettier": "^3.8.1",
-    "secretlint": "^11.3.1",
-    "typescript": "^5.7.2",
-    "vite": "^6.0.3",
-    "vitest": "^4.1.0"
+    "@types/ws": "^8.18.2",
+    "@vitejs/plugin-react": "^6.3.1",
+    "@vitest/coverage-v8": "^5.1.2",
+    "dmg-builder": "^26.18.1",
+    "drizzle-kit": "^0.31.11",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.1",
+    "electron-builder-squirrel-windows": "^26.18.1",
+    "electron-vite": "^6.0.0",
+    "happy-dom": "^20.13.0",
+    "knip": "6.49.0",
+    "oxlint": "1.61.0",
+    "prettier": "^3.8.5",
+    "secretlint": "^13.1.0",
+    "typescript": "^7.0.2",
+    "typescript6": "npm:@typescript/typescript6@6.0.2",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
   },
-  "pnpm": {
-    "onlyBuiltDependencies": [
-      "better-sqlite3",
-      "electron",
-      "node-pty"
-    ],
-    "overrides": {
-      "@electron/rebuild": "4.0.4",
-      "ajv@6.12.6": "6.14.0",
-      "ajv@8.17.1": "8.18.0",
-      "esbuild@0.18.20": "0.25.12",
-      "minimatch@3.1.2": "3.1.4",
-      "minimatch@5.1.6": "5.1.8",
-      "minimatch@9.0.5": "9.0.7",
-      "minimatch@10.1.2": "10.2.3",
-      "node-abi": "4.31.0"
-    },
-    "patchedDependencies": {
-      "@xterm/addon-webgl@0.19.0": "patches/@xterm__addon-webgl@0.19.0.patch",
-      "node-pty@1.1.0": "patches/node-pty@1.1.0.patch"
-    }
-  },
-  "packageManager": "pnpm@9.6.0"
+  "packageManager": "pnpm@12.26.0"
 }

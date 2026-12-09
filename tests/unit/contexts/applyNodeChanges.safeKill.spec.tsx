@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useRef, useState } from 'react'
+import React, { useLayoutEffect, useState } from 'react'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { Node } from '@xyflow/react'
@@ -117,13 +117,12 @@ describe('useWorkspaceCanvasApplyNodeChanges', () => {
         workspaceId: 'workspace-remove',
       })
 
-      const apply = useWorkspaceCanvasApplyNodeChanges({
+      const { applyChanges: apply } = useWorkspaceCanvasApplyNodeChanges({
         ...changePathIntoState(setNodes),
         clearAgentLaunchToken: () => undefined,
         normalizePosition: (_nodeId, desired) => desired,
         applyPendingScrollbacks: next => next,
         nodes,
-        isNodeDraggingRef: useRef(false),
         nodeDragSession,
       })
 
@@ -237,13 +236,12 @@ describe('useWorkspaceCanvasApplyNodeChanges', () => {
       })
 
       // The release is the real write: the Space frame reaches the document with a flush.
-      const apply = useWorkspaceCanvasApplyNodeChanges({
+      const { applyChanges: apply } = useWorkspaceCanvasApplyNodeChanges({
         ...changePathIntoState(setNodes, publishers.commitNodesRelease),
         clearAgentLaunchToken: () => undefined,
         normalizePosition: (_nodeId, desired) => desired,
         applyPendingScrollbacks: next => next,
         nodes,
-        isNodeDraggingRef: useRef(false),
         nodeDragSession,
       })
 
@@ -363,18 +361,16 @@ describe('useWorkspaceCanvasApplyNodeChanges', () => {
     function Harness() {
       const [nodes, setNodes] = useState(initialNodes)
       const snapGuides = useCanvasInteraction(selectSnapGuides)
-      const isNodeDraggingRef = useRef(false)
       const nodeDragSession = useWorkspaceCanvasNodeDragSession({
         workspaceId: 'workspace-snap',
       })
 
-      const apply = useWorkspaceCanvasApplyNodeChanges({
+      const { applyChanges: apply } = useWorkspaceCanvasApplyNodeChanges({
         ...changePathIntoState(setNodes),
         clearAgentLaunchToken: () => undefined,
         normalizePosition: (_nodeId, desired) => desired,
         applyPendingScrollbacks: next => next,
         nodes,
-        isNodeDraggingRef,
         nodeDragSession,
       })
 

@@ -1,4 +1,5 @@
 import { APP_ERROR_CODES, type AppErrorDescriptor } from '../contracts/dto/error'
+import { OPEN_TARGET_FAILURE_REASONS } from '../contracts/dto/workspace'
 import { createAppError } from './appError'
 import { RendererTransportError } from './rendererTransportError'
 import { projectConfigurationSnapshot, ownValue } from './rendererErrorFields'
@@ -20,6 +21,7 @@ const reasons: Record<string, readonly string[]> = {
     'identityConflict',
   ],
   'agent.launch_failed': ['mountUnavailable'],
+  'common.invalid_input': ['space_outside_worker_mount'],
   'persistence.owned_node_identity_conflict': [
     'retired',
     'conflict',
@@ -164,6 +166,12 @@ export function toRendererAppErrorDescriptor(
       }
     }
     const params: Record<string, string> = {}
+    if (code === 'common.invalid_input') {
+      enumField(params, ownValue(error, 'params'), 'reason', ['outside_mount'])
+    }
+    if (code === 'workspace.open_target_failed') {
+      enumField(params, ownValue(error, 'params'), 'reason', OPEN_TARGET_FAILURE_REASONS)
+    }
     if (code.startsWith('filesystem.') || code === 'common.approved_path_required') {
       enumField(params, ownValue(error, 'params'), 'reason', filesystemReasons)
     }

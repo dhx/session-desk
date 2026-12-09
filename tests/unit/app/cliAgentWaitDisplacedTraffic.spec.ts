@@ -1,7 +1,9 @@
 // @vitest-environment node
-import { expect, it, vi } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { ownerFixture } from './agentWaitOwners.helpers'
 import type { WaitUntil } from '../../../src/app/cli/core/agentWait'
+
+afterEach(() => vi.useRealTimers())
 
 it.each(
   [false, true].flatMap(legacy => ['idle', 'exited', 'exact'].map(mode => ({ legacy, mode }))),
@@ -52,6 +54,10 @@ it.each(
 )(
   'bounds owner queries while a displaced session emits continuously (legacy=$legacy, mode=$mode)',
   async ({ legacy, mode }) => {
+    // A loaded event loop need not deliver six 1 ms ticks before the 30 ms completion.
+    // Advance traffic, query latency and completion together, yielding to stream promises.
+    vi.useFakeTimers()
+    vi.setTimerTickMode('nextTimerAsync')
     const f = ownerFixture(legacy)
     f.observe('working', 'start')
     f.observe('idle', 'completed')
@@ -63,16 +69,19 @@ it.each(
       return original(id, payload)
     })
     let traffic = 0
-    const timer = setInterval(() => f.observe(++traffic % 2 ? 'working' : 'waiting'), 1)
-    const completion = setTimeout(
-      () =>
+    // The replacement completes after a fixed number of displaced emissions, not after a fixed time:
+    // a loaded runner fires a 1 ms interval far less often, and the bound is about the traffic.
+    const COMPLETE_AFTER_EMISSIONS = 12
+    const timer = setInterval(() => {
+      f.observe(++traffic % 2 ? 'working' : 'waiting')
+      if (traffic === COMPLETE_AFTER_EMISSIONS) {
         f.observeSession(
           'r',
           mode === 'waiting' ? 'waiting' : mode === 'exited' ? 'exited' : 'idle',
           mode === 'waiting' || mode === 'exited' ? undefined : 'completed',
-        ),
-      30,
-    )
+        )
+      }
+    }, 1)
     try {
       const pending = f.wait(
         ['n'],
@@ -89,11 +98,10 @@ it.each(
       const gets = f.query.mock.calls.filter(([id]) => id === 'agent.get').length
       expect(gets).toBeGreaterThanOrEqual(1)
       expect(gets).toBeLessThanOrEqual(2)
-      expect(traffic).toBeGreaterThan(5)
+      expect(traffic).toBeGreaterThanOrEqual(COMPLETE_AFTER_EMISSIONS)
       expect(f.query.mock.calls.filter(([id]) => id === 'agent.list').length).toBeLessThanOrEqual(4)
     } finally {
       clearInterval(timer)
-      clearTimeout(completion)
       f.controller.abort()
       f.registry.dispose()
     }

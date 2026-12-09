@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PersistWriteResult } from '../../../src/shared/contracts/dto'
 import { IPC_CHANNELS } from '../../../src/shared/contracts/ipc'
-import { invokeHandledIpc } from './ipcTestUtils'
+import { createTestUserDataDir, invokeHandledIpc, removeTestUserDataDirs } from './ipcTestUtils'
 
 async function waitForMockCalls(
   mockFn: { mock: { calls: unknown[] } },
@@ -56,6 +56,7 @@ describe('registerIpcHandlers', () => {
   afterEach(() => {
     vi.resetModules()
     vi.clearAllMocks()
+    removeTestUserDataDirs()
   })
 
   // Scoped mocks require a cold import of the Main composition inside this test.
@@ -91,8 +92,9 @@ describe('registerIpcHandlers', () => {
       writeText: vi.fn(),
     }
 
+    const userDataDir = createTestUserDataDir()
     vi.doMock('electron', () => ({
-      app: { getPath: vi.fn(() => '/tmp/opencove-user-data') },
+      app: { getPath: vi.fn(() => userDataDir) },
       ipcMain,
       clipboard,
     }))
@@ -179,9 +181,14 @@ describe('registerIpcHandlers', () => {
     vi.resetModules()
 
     const { handlers, ipcMain } = createIpcHarness()
+    // Electron 44+: an asynchronous write that settles in a later macrotask.
+    let written: string | null = null
     const clipboard = {
       readText: vi.fn(() => ''),
-      writeText: vi.fn(),
+      writeText: vi.fn(async (text: string) => {
+        await new Promise(resolve => setTimeout(resolve, 20))
+        written = text
+      }),
     }
 
     let releaseHydration: (() => void) | null = null
@@ -216,8 +223,9 @@ describe('registerIpcHandlers', () => {
 
     const createPersistenceStore = vi.fn().mockResolvedValue(persistenceStore)
 
+    const userDataDir = createTestUserDataDir()
     vi.doMock('electron', () => ({
-      app: { getPath: vi.fn(() => '/tmp/opencove-user-data') },
+      app: { getPath: vi.fn(() => userDataDir) },
       ipcMain,
       clipboard,
       dialog: { showOpenDialog: vi.fn() },
@@ -258,8 +266,12 @@ describe('registerIpcHandlers', () => {
     vi.doMock('../../../src/platform/persistence/sqlite/PersistenceStore', () => ({
       createPersistenceStore,
     }))
+    let persistenceOptions: { approveStateRoots?: (state: unknown) => Promise<void> } | null = null
     vi.doMock('../../../src/platform/persistence/sqlite/ipc/register', () => ({
-      registerPersistenceIpcHandlers: () => ({ dispose: vi.fn() }),
+      registerPersistenceIpcHandlers: (_getStore: unknown, options: typeof persistenceOptions) => {
+        persistenceOptions = options
+        return { dispose: vi.fn() }
+      },
     }))
     vi.doMock('../../../src/app/main/ipc/registerWindowChromeIpcHandlers', () => ({
       registerWindowChromeIpcHandlers: () => ({ dispose: vi.fn() }),
@@ -313,6 +325,26 @@ describe('registerIpcHandlers', () => {
     expect(approvedWorkspaces.registerRoot).toHaveBeenCalledWith('/tmp/persisted-workspace')
     expect(approvedWorkspaces.isPathApproved).toHaveBeenCalledWith('/tmp/persisted-workspace')
     expect(clipboard.writeText).toHaveBeenCalledWith('/tmp/persisted-workspace')
+    // The handler resolved only after the write settled.
+    expect(written).toBe('/tmp/persisted-workspace')
+
+    // A rejected write reaches the caller as an error, not as a success.
+    clipboard.writeText.mockRejectedValueOnce(new Error('clipboard denied'))
+    await expect(
+      invokeHandledIpc(copyHandler, null, { path: '/tmp/persisted-workspace' }),
+    ).rejects.toBeDefined()
+
+    // #427: Main's persistence write boundary is built with the port that approves the roots of
+    // a written state, on the same guarded store the path checks use.
+    await persistenceOptions?.approveStateRoots?.({
+      formatVersion: 1,
+      activeWorkspaceId: 'workspace-2',
+      workspaces: [
+        { id: 'workspace-2', name: 'Written', path: '/tmp/written-workspace', nodes: [] },
+      ],
+    })
+    expect(approvedWorkspaces.registerRoot).toHaveBeenCalledWith('/tmp/written-workspace')
+    expect(approvedRoots.has('/tmp/written-workspace')).toBe(true)
 
     disposable.dispose()
   })

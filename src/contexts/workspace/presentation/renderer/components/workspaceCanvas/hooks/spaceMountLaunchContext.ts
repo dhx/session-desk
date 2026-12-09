@@ -1,4 +1,5 @@
 import {
+  isSameComparablePath,
   resolveBestMount,
   resolveSpaceMountContext,
 } from '@contexts/space/application/resolveSpaceMountContext'
@@ -8,7 +9,7 @@ import type { WorkspaceSpaceState } from '../../../types'
 
 // The canvas mount facade: Space creation picks the containing mount with the same domain
 // normalisation the launch context uses, instead of a parallel picker.
-export { resolveBestMount }
+export { isSameComparablePath, resolveBestMount, resolveSpaceMountContext }
 
 function resolveControlSurfaceInvoke():
   | (<TResult>(request: {
@@ -88,6 +89,15 @@ function applySpaceMountRepair(options: {
     if (index < 0) {
       return spaces
     }
+    // The repair was computed from `space`, before `mount.list` answered. A Space whose directory or
+    // mount changed meanwhile is newer than the repair: it is left as it is.
+    const stored = spaces[index]
+    if (
+      stored.directoryPath !== space.directoryPath ||
+      (stored.targetMountId ?? null) !== (space.targetMountId ?? null)
+    ) {
+      return spaces
+    }
     const patched = { ...spaces[index], ...repairFields }
     written = patched
     return spaces.map((candidate, candidateIndex) =>
@@ -111,6 +121,10 @@ export async function resolveSpaceMountLaunchContext(options: {
   mount: MountDto | null
   mountId: string | null
   workingDirectory: string
+  /** False when a remote mount's Space directory is outside its root: refuse, never launch. */
+  withinMount: boolean
+  /** False when `mount.list` was not asked or not available: no mount then means no answer. */
+  mountsListed: boolean
 }> {
   const normalizedWorkspacePath =
     typeof options.workspacePath === 'string' ? options.workspacePath : ''
@@ -130,6 +144,8 @@ export async function resolveSpaceMountLaunchContext(options: {
       mount: null,
       mountId: null,
       workingDirectory: fallbackWorkingDirectory,
+      mountsListed: false,
+      withinMount: true,
     }
   }
 
@@ -144,6 +160,8 @@ export async function resolveSpaceMountLaunchContext(options: {
       mount: null,
       mountId: null,
       workingDirectory: fallbackWorkingDirectory,
+      mountsListed: false,
+      withinMount: true,
     }
   }
 
@@ -168,5 +186,7 @@ export async function resolveSpaceMountLaunchContext(options: {
     mount: resolved.mount,
     mountId: resolved.mount?.mountId ?? null,
     workingDirectory: resolved.workingDirectory,
+    mountsListed: true,
+    withinMount: resolved.withinMount,
   }
 }

@@ -46,6 +46,7 @@ import type {
 import { readSshConfigHosts } from './topology/sshConfigReader'
 import type { AgentProviderRegistry } from '../../../contexts/agent/application/services/AgentProviderRegistry'
 import type { TerminalAgentActivityEnvironmentService } from '../../../contexts/agent/infrastructure/terminal-activity/TerminalAgentActivityEnvironmentService'
+import { createStateRootApprover } from '../../../platform/persistence/sqlite/stateRootApproval'
 
 export function registerControlSurfaceHandlers(
   controlSurface: ControlSurface,
@@ -70,7 +71,13 @@ export function registerControlSurfaceHandlers(
     instanceId?: string
     isReady?: () => boolean
     onStatePersisted?: (state: NormalizedPersistedAppState) => Promise<void>
-    restoreTerminalSession?: (input: { nodeId: string; sessionId: string }) => Promise<boolean>
+    hasTerminalScrollbackCheckpoint?: () => Promise<boolean>
+    restoreTerminalSession?: (input: {
+      nodeId: string
+      sessionId: string
+      /** Size to register when neither a remote snapshot nor a checkpoint has one (#905). */
+      fallbackGeometry: { cols: number; rows: number }
+    }) => Promise<boolean>
     terminalSpawnAdmission: TerminalSpawnAdmission
     terminalRecoverySpawnAdmission: TerminalRecoverySpawnAdmission
     agentProviderRegistry: AgentProviderRegistry
@@ -107,6 +114,7 @@ export function registerControlSurfaceHandlers(
           ),
         () => false,
       ),
+    hasTerminalScrollbackCheckpoint: deps.hasTerminalScrollbackCheckpoint,
     hasNodeLineage: () =>
       deps.getPersistenceStore().then(
         store => Boolean(store.nodeLineage && store.commitCreatedNodeState),
@@ -158,6 +166,7 @@ export function registerControlSurfaceHandlers(
   registerWorktreeHandlers(controlSurface, {
     approvedWorkspaces: deps.approvedWorkspaces,
     getPersistenceStore: deps.getPersistenceStore,
+    topology: deps.topology,
   })
   registerAgentSessionCatalogHandlers(controlSurface, {
     approvedWorkspaces: deps.approvedWorkspaces,
@@ -212,6 +221,7 @@ export function registerControlSurfaceHandlers(
     publishSyncEvent: deps.publishSyncEvent,
   })
   registerSyncHandlers(controlSurface, deps.getPersistenceStore, {
+    approveStateRoots: createStateRootApprover(deps.approvedWorkspaces),
     onStatePersisted: deps.onStatePersisted,
   })
 }

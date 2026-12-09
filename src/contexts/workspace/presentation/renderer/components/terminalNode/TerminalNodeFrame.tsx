@@ -13,6 +13,7 @@ import type {
 import { TerminalNodeHeader } from './TerminalNodeHeader'
 import { WindowPlate } from '../shared/WindowPlate'
 import { TerminalNodeFindBar } from './TerminalNodeFindBar'
+import { TerminalNodeNotices } from './TerminalNodeNotices'
 import { NodeResizeHandles } from '../shared/NodeResizeHandles'
 import { isWindowTitleGesture } from '../shared/windowTitleGesture'
 import { resolveTerminalNodeInteraction } from './interaction'
@@ -24,7 +25,11 @@ import type { ResizeEdges } from '../../utils/nodeFrameResize'
 
 interface TerminalNodeFrameProps {
   linkOptions?: TerminalLinkHostOptions
-  geometryFeedback?: React.ReactNode
+  /**
+   * Floats over the top edge of the body without taking layout space: a notice here must never
+   * change the size of the box the terminal fits into.
+   */
+  overlay?: React.ReactNode
   title: string
   fixedTitlePrefix?: string | null
   kind: WorkspaceNodeKind
@@ -46,6 +51,7 @@ interface TerminalNodeFrameProps {
   sessionId: string
   isTerminalHydrated: boolean
   transparentBackground?: boolean
+  /** Test-only text mirror of the terminal; `null` renders no mirror element at all. */
   transcriptRef: React.Ref<HTMLDivElement>
   sizeStyle: React.CSSProperties
   containerRef: React.RefObject<HTMLDivElement | null>
@@ -59,6 +65,12 @@ interface TerminalNodeFrameProps {
   onCopyLastMessage?: () => Promise<void>
   headerLinks?: ReactNode
   onReloadSession?: () => Promise<void>
+  /** Approves the folder the window starts in (the human-only approval); offered with `approved_path_required`. */
+  /** The folder `onApproveFolder` approves; named in the message. */
+  approvalFolder?: string | null
+  onApproveFolder?: () => Promise<void>
+  /** Prepares the window again; offered with `approved_path_required`. */
+  onRetryPreparation?: () => Promise<void>
   onListSessions?: (limit?: number) => Promise<AgentSessionSummary[]>
   onSwitchSession?: (summary: AgentSessionSummary) => Promise<void>
   find: {
@@ -80,7 +92,7 @@ interface TerminalNodeFrameProps {
 
 export function TerminalNodeFrame({
   linkOptions,
-  geometryFeedback,
+  overlay,
   title,
   fixedTitlePrefix,
   kind,
@@ -115,6 +127,9 @@ export function TerminalNodeFrame({
   onCopyLastMessage,
   headerLinks,
   onReloadSession,
+  approvalFolder = null,
+  onApproveFolder,
+  onRetryPreparation,
   onListSessions,
   onSwitchSession,
   find,
@@ -158,6 +173,15 @@ export function TerminalNodeFrame({
       onPointerUp={handleTerminalBodyPointerUp}
       onClickCapture={event => {
         if (event.button !== 0) {
+          return
+        }
+
+        // The geometry notice owns its clicks: it neither releases terminal focus nor selects the
+        // node. Find shares its overlay stack but keeps the frame's click handling.
+        if (
+          event.target instanceof Element &&
+          event.target.closest('.terminal-node__geometry-feedback')
+        ) {
           return
         }
 
@@ -258,47 +282,46 @@ export function TerminalNodeFrame({
         onSwitchSession={onSwitchSession}
       />
 
-      {isAgentNode && lastError ? <div className="terminal-node__error">{lastError}</div> : null}
-      {isAgentNode && recoveryIssue === 'codex_writer_locked' ? (
-        <div className="terminal-node__recovery-issue" role="status">
-          <span>{t('terminalNode.writerLockRecoveryMessage')}</span>
-          {onReloadSession ? (
-            <button
-              type="button"
-              className="terminal-node__recovery-issue-action nodrag"
-              onClick={() => {
-                void onReloadSession()
-              }}
-            >
-              {t('terminalNode.retryRecovery')}
-            </button>
-          ) : null}
-        </div>
-      ) : null}
-      {recoveryIssue === 'remote_worker_unavailable' ? (
-        <div className="terminal-node__recovery-issue" role="status">
-          <span>{t('terminalNode.remoteWorkerRecoveryMessage')}</span>
-          {isAgentNode && onReloadSession ? (
-            <button
-              type="button"
-              className="terminal-node__recovery-issue-action nodrag"
-              onClick={() => {
-                void onReloadSession()
-              }}
-            >
-              {t('terminalNode.retryRecovery')}
-            </button>
-          ) : null}
-        </div>
-      ) : null}
-
-      {geometryFeedback}
       <WindowPlate />
       <div
         className="terminal-node__body"
         data-cove-part="window-body"
         data-cove-terminal-background={transparentBackground ? 'transparent' : 'opaque'}
       >
+        {/* Before the terminal in the DOM, so Tab reaches a notice button first; z-index keeps it above. */}
+        <div className="terminal-node__overlay-layer">
+          <div className="terminal-node__notices">
+            <TerminalNodeNotices
+              isAgentNode={isAgentNode}
+              t={t}
+              sessionId={sessionId}
+              lastError={lastError}
+              recoveryIssue={recoveryIssue}
+              approvalFolder={approvalFolder}
+              onReloadSession={onReloadSession}
+              onApproveFolder={onApproveFolder}
+              onRetryPreparation={onRetryPreparation}
+            >
+              {overlay}
+            </TerminalNodeNotices>
+          </div>
+          <TerminalNodeFindBar
+            isOpen={find.isOpen}
+            query={find.query}
+            resultIndex={find.resultIndex}
+            resultCount={find.resultCount}
+            caseSensitive={find.caseSensitive}
+            useRegex={find.useRegex}
+            terminalElementId={terminalElementId}
+            onQueryChange={onFindQueryChange}
+            onFindNext={onFindNext}
+            onFindPrevious={onFindPrevious}
+            onClose={onFindClose}
+            onToggleCaseSensitive={onFindToggleCaseSensitive}
+            onToggleUseRegex={onFindToggleUseRegex}
+          />
+        </div>
+
         <div
           id={terminalElementId}
           ref={containerRef}
@@ -314,22 +337,6 @@ export function TerminalNodeFrame({
           sessionId={sessionId}
           options={linkOptions ?? {}}
         />
-        <TerminalNodeFindBar
-          isOpen={find.isOpen}
-          query={find.query}
-          resultIndex={find.resultIndex}
-          resultCount={find.resultCount}
-          caseSensitive={find.caseSensitive}
-          useRegex={find.useRegex}
-          terminalElementId={terminalElementId}
-          onQueryChange={onFindQueryChange}
-          onFindNext={onFindNext}
-          onFindPrevious={onFindPrevious}
-          onClose={onFindClose}
-          onToggleCaseSensitive={onFindToggleCaseSensitive}
-          onToggleUseRegex={onFindToggleUseRegex}
-        />
-
         {isRecoveringAgentOutput ? (
           <div className="terminal-node__recovering" role="status">
             <span className="terminal-node__recovering-dot" aria-hidden="true" />
@@ -337,7 +344,9 @@ export function TerminalNodeFrame({
           </div>
         ) : null}
       </div>
-      <div ref={transcriptRef} className="terminal-node__transcript" aria-hidden="true" />
+      {transcriptRef ? (
+        <div ref={transcriptRef} className="terminal-node__transcript" aria-hidden="true" />
+      ) : null}
 
       <NodeResizeHandles
         classNamePrefix="terminal-node"

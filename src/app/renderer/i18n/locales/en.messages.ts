@@ -26,6 +26,8 @@ export const enMessages = {
     'The launch settings contain a null character. Remove null characters and try again.',
   wslArgumentsUnsupported:
     'WSL cannot use these launch settings. Choose a distribution name without spaces or quotes, and paths without quotes.',
+  spaceOutsideWorkerMount:
+    "This Space's folder is outside the Worker's mounted folder, so terminals and agents can't start in it. Add a mount for it on the Worker, or move the Space into a mounted folder.",
   invalidSpawnEnvironment:
     'The launch environment contains a null character. Remove null characters from environment variable names and values, then try again.',
   initialPromptUnsupported:
@@ -135,6 +137,15 @@ export const enMessages = {
   spaceDirectoryOutsideMounts: 'This directory is not inside any project mount.',
   projectNoLocalLocationToOpen: 'This project does not have a local location to open.',
   projectOpenInFileManagerFailed: 'Failed to open the project in the file manager: {{message}}',
+  openTargetFailed: '{{name}} could not be started: {{reason}}',
+  openTargetFailure: {
+    program_not_found: 'program not found',
+    permission_denied: 'permission denied',
+    unsupported_program: "use the program's .exe",
+    relative_program: 'use a full path or a command name',
+    no_match: 'no matching file',
+    start_failed: 'it could not start',
+  },
   mountListFailed: 'Failed to load mounts: {{message}}',
   canvasImageUnsupportedType: 'Unsupported image type. Use PNG, JPEG, WebP, GIF, or AVIF.',
   canvasImageTooLarge: 'Image is too large (max {{maxMb}} MB).',

@@ -29,6 +29,14 @@ Invariants:
    transport delivery (eight seconds), including when a non-Windows client targets a Windows Worker.
 3. A malformed or missing remote acknowledgement is `runtime_failed`; it is distinct from the
    explicit non-failing `accepted_unverified` outcome.
+4. Nothing in a running window may change the size of the box xterm fits into. Frame notices (errors,
+   recovery, the geometry notice) and Find float over the body in one overlay stack that takes no
+   layout space; the only in-flow content of the window is the title bar and the body.
+   `terminalNodeFrame.noticeStack.spec.tsx` fails when any other child becomes in-flow.
+5. A canvas-node PTY is spawned at the node's committed `terminalGeometry`, or else at the frame
+   estimate for its size and the terminal font size (`resolveNodeInitialTerminalPtyGeometry`), on
+   every spawn path including restore. The prepare result reports that spawn size, so xterm starts
+   in agreement with the PTY until a measured commit changes it.
 
 Windows Console observation uses the narrow `node-pty` extension in `patches/node-pty@1.1.0.patch`.
 `AttachConsole` is process-global, so attach/read/detach runs serially in a dedicated child, never in
@@ -50,7 +58,9 @@ the owner alone decides whether the runtime resize can safely be skipped.
 Windows dependency installation builds node-pty from source to include the query extension. The
 observer checks that native capability before its ready handshake. Developer/CI builds need MSVC C++
 tools, Windows SDK and Spectre libraries; packaged users receive the native module. Windows CI and
-release jobs use `windows-2022` with VS 2022 because pnpm 9's bundled node-gyp cannot discover VS 2026.
+release jobs use `windows-2022` with VS 2022, the version the source build is verified on; developers
+need Visual Studio 2022 Build Tools with the "Desktop development with C++" workload. pnpm 9's
+bundled node-gyp could not discover VS 2026; whether pnpm 12's can is tracked separately.
 The additional observer is shared by all sessions in one Host. Creating the first Windows session
 pre-warms it alongside PTY startup without delaying spawn or input. Its own five-second startup
 bound retires a hung child; the 500 ms query bound remains unchanged. Session cancellation cancels
@@ -75,6 +85,10 @@ Invariants:
 3. Live reattach initializes the geometry coordinator from the snapshot's current geometry revision
    before beginning a measured commit. A controller may propose the stable frame once; a viewer only
    applies canonical geometry. Focus, input and ordinary attach are not resize observations.
+4. Geometry commits wait for the session's attach. The renderer's geometry coordinator holds a gate
+   per session (registered by the runtime session); a commit requested earlier waits for it before
+   taking a revision, and is dropped, with no failure record, if the attach fails or the session
+   changes (a failed attach never blocks later commits). Main tracks a restored session only from that attach (#900).
 
 ## Quick command startup
 

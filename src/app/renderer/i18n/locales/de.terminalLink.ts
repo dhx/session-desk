@@ -16,8 +16,13 @@ export const deTerminalLink = {
   resolving: 'Ziel wird geprüft…',
   confirmDirectory:
     'Dieser Pfad bezieht sich auf das Startverzeichnis des Terminals. Bestätige das Ziel vor dem Öffnen.',
+  confirmOpen: '{{action}}…',
+  notApproved: 'Diese Datei liegt außerhalb der freigegebenen Ordner. Bestätige, um sie zu öffnen.',
+  notApprovedNoConsent: 'Diese Datei liegt außerhalb der freigegebenen Ordner.',
+  outsideMount:
+    'Dieser Pfad liegt außerhalb des Mounts des Workers und kann hier nicht geöffnet werden.',
   notFound: 'Das Ziel wurde nicht gefunden.',
-  forbidden: 'Das Ziel liegt außerhalb des erlaubten Dateisystembereichs.',
+  forbidden: 'Das Betriebssystem hat den Zugriff auf dieses Ziel verweigert.',
   unavailable: 'Dieses Ziel kann in der aktuellen Umgebung nicht geöffnet werden.',
   openFailed: 'Das Ziel konnte nicht geöffnet werden. Bitte versuche es erneut.',
 } as const

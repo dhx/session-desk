@@ -7,6 +7,7 @@ import {
   isRemoteNodeWorkerBinding,
   type NodeWorkerBinding,
 } from '../../../../shared/types/nodeWorkerBinding'
+import { createTerminalSpawnApplicationError } from '../../../../shared/errors/terminalSpawnError'
 import type { ControlSurface } from '../controlSurface'
 import type { ControlSurfaceContext } from '../types'
 import { invokeCommand } from './sessionPrepareOrReviveShared'
@@ -14,25 +15,34 @@ import {
   withManagedClaudeFallback,
   noteManagedClaudeRuntimeCreated,
 } from '../managedClaudeLaunchRuntime'
-import {
-  DEFAULT_PTY_COLS,
-  DEFAULT_PTY_ROWS,
-  type PtyGeometry,
-} from './sessionPrepareOrReviveGeometry'
+import type { PtyGeometry } from './sessionPrepareOrReviveGeometry'
 import type {
   NormalizedPersistedSpace,
   NormalizedPersistedNode,
   NormalizedPersistedWorkspace,
 } from './sessionPrepareOrReviveShared'
 
-export type PrepareOrReviveLaunchContext = {
-  resolution: 'resolved' | 'unresolved_remote'
-  mountId: string | null
-  endpointId: string
-  workerBinding: NodeWorkerBinding
-  workingDirectory: string
-  reason: string
-}
+export type PrepareOrReviveLaunchContext =
+  | {
+      resolution: 'resolved' | 'unresolved_remote'
+      mountId: string | null
+      endpointId: string
+      workerBinding: NodeWorkerBinding
+      workingDirectory: string
+      reason: string
+    }
+  /**
+   * A node with no binding of its own in a Space bound to a Worker whose folder is outside that
+   * Worker's mount. The Worker may be fine, so this is not `unresolved_remote`; it carries no
+   * `workerBinding` because nothing may be written onto the node for it.
+   */
+  | {
+      resolution: 'outside_mount'
+      mountId: string
+      endpointId: string
+      workingDirectory: string
+      reason: 'space_outside_worker_mount'
+    }
 
 async function listWorkspaceMounts(options: {
   controlSurface: ControlSurface
@@ -185,6 +195,18 @@ export async function resolvePrepareOrReviveLaunchContext(options: {
     mounts: mounts ?? [],
   })
 
+  // A Worker's folder outside its mount cannot be recovered here; it never becomes a local launch,
+  // and it is not a lost Worker: reconnecting cannot help, so no binding is derived for the node.
+  if (resolved.mount && !resolved.withinMount) {
+    return {
+      resolution: 'outside_mount',
+      mountId: resolved.mount.mountId,
+      endpointId: resolved.mount.endpointId,
+      workingDirectory: resolved.workingDirectory,
+      reason: 'space_outside_worker_mount',
+    }
+  }
+
   return resolvedContext({
     nodeId: options.node.id,
     workspaceId: options.workspace.id,
@@ -250,10 +272,10 @@ export async function spawnFallbackTerminal(options: {
   space: NormalizedPersistedSpace | null
   cwd: string
   profileId: string | null
-  geometry?: PtyGeometry
+  geometry: PtyGeometry
   launchContext?: PrepareOrReviveLaunchContext
 }): Promise<SpawnTerminalResult & { cwd: string; workerBinding: NodeWorkerBinding }> {
-  const geometry = options.geometry ?? { cols: DEFAULT_PTY_COLS, rows: DEFAULT_PTY_ROWS }
+  const { geometry } = options
   const launchContext =
     options.launchContext ??
     (await resolvePrepareOrReviveLaunchContext({
@@ -265,6 +287,9 @@ export async function spawnFallbackTerminal(options: {
       cwd: options.cwd,
     }))
 
+  if (launchContext.resolution === 'outside_mount') {
+    throw createTerminalSpawnApplicationError('space_outside_worker_mount')
+  }
   if (launchContext.resolution === 'unresolved_remote') {
     throw new RemoteWorkerBindingUnresolvedError(launchContext)
   }

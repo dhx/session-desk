@@ -548,7 +548,7 @@ describe('a gesture across a workspace switch', () => {
 
   // A release that reaches the callback of A after the switch still lands in A, where the drag
   // began: the dragged window is stored at the release position and B is untouched. The switch
-  // resets `isNodeDraggingRef` (S6, PR 5), so this batch is a settled move, not a release: the
+  // resets the dragging flag (S6, PR 5), so this batch is a settled move, not a release: the
   // overlay of A, which lives in A's own store and which nothing reads after the switch, is not
   // ended by it. (PR 4 pinned "A's overlay ends"; that part is gone with the reset.)
   it('lands a release delivered to the callback of A after the switch in A', () => {
@@ -613,5 +613,86 @@ describe('a gesture across a workspace switch', () => {
     expect(documentOf(B).nodes).toBe(nodesOfB)
     expect(harness.notifications).not.toHaveBeenCalled()
     expect(view.result.current.readInteraction().liveNodes).toBeNull()
+  })
+})
+
+// #760: the push-away starts from where a window is now. Another writer moves `c` during the drag;
+// the dragged window then passes `c`'s old place (nothing there to push) or reaches its new one.
+describe('the push-away after a window was moved by another writer during the drag', () => {
+  const moveC = (harness: ReturnType<typeof setup>['harness'], y: number) =>
+    act(() => {
+      setDocumentNodes(
+        harness.workspaceId,
+        harness
+          .readStoreDocument()
+          .nodes.map(node =>
+            node.id === 'c' ? { ...node, position: { x: node.position.x, y } } : node,
+          ),
+      )
+    })
+
+  it('leaves the window where it is when the drag passes its old place, through the release', () => {
+    const { harness, view, runFrames, yOf, liveIds } = setup()
+    act(() => view.result.current.apply(drag('a', 0, 30)))
+    runFrames()
+    moveC(harness, 500)
+
+    for (const x of [400, 700, 800, 810]) {
+      act(() => view.result.current.apply(drag('a', x, 30)))
+      runFrames()
+      expect(yOf.shown('c'), `frame at x=${x}`).toBe(500)
+    }
+    expect(liveIds()).not.toContain('c')
+    act(() => view.result.current.apply(drop('a', 810, 30)))
+
+    expect(yOf.stored('c')).toBe(500)
+    expect(yOf.shown('c')).toBe(500)
+    expect(yOf.stored('a')).toBe(30)
+  })
+
+  it('pushes the window from its new place when the drag reaches it, through the release', () => {
+    const { harness, view, runFrames, yOf } = setup()
+    act(() => view.result.current.apply(drag('a', 0, 30)))
+    runFrames()
+    moveC(harness, 500)
+
+    act(() => view.result.current.apply(drag('a', 400, 30)))
+    runFrames()
+    act(() => view.result.current.apply(drag('a', 800, 490)))
+    runFrames()
+    const pushedFrameY = yOf.shown('c')
+    act(() => view.result.current.apply(drop('a', 800, 490)))
+
+    // Pushed away from the dragged window, which sits on its new place; it never went back to y 0.
+    expect(pushedFrameY).not.toBe(500)
+    expect(pushedFrameY).toBeGreaterThan(300)
+    expect(yOf.stored('c')).toBe(pushedFrameY)
+  })
+
+  it("keeps pushing a window the drag already pushed from the drag's place, also after a move from elsewhere", () => {
+    const { harness, view, runFrames, yOf, liveIds } = setup()
+    act(() => view.result.current.apply(drag('a', 0, 30)))
+    runFrames()
+    act(() => view.result.current.apply(drag('a', 400, 30)))
+    runFrames()
+    expect(liveIds()).toContain('b')
+    const pushedY = yOf.shown('b')
+
+    act(() => {
+      setDocumentNodes(
+        harness.workspaceId,
+        harness
+          .readStoreDocument()
+          .nodes.map(node =>
+            node.id === 'b' ? { ...node, position: { x: node.position.x, y: 700 } } : node,
+          ),
+      )
+    })
+    act(() => view.result.current.apply(drag('a', 410, 30)))
+    runFrames()
+    act(() => view.result.current.apply(drop('a', 410, 30)))
+
+    expect(pushedY).toBeGreaterThan(0)
+    expect(yOf.stored('b')).toBe(pushedY)
   })
 })

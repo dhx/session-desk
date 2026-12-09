@@ -1,7 +1,7 @@
-import React, { useCallback, useSyncExternalStore } from 'react'
+import React, { useCallback, useMemo, useRef, useSyncExternalStore } from 'react'
 import { act, cleanup, render } from '@testing-library/react'
 import '../../support/fakeClockBeforeFlow'
-import { ReactFlow, ReactFlowProvider, useReactFlow, useStoreApi, type Node } from '@xyflow/react'
+import { ReactFlow, ReactFlowProvider, useStoreApi, type Node } from '@xyflow/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAppStore } from '../../../src/app/renderer/shell/store/useAppStore'
 import { CanvasStoreProvider } from '../../../src/contexts/workspace/presentation/renderer/store/canvasStoreContext'
@@ -9,16 +9,21 @@ import {
   bindWorkspaceDocumentStore,
   registerWorkspaceDocumentPersistFlush,
 } from '../../../src/contexts/workspace/presentation/renderer/store/workspaceDocumentCommands'
-import { useWorkspaceCanvasState } from '../../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useCanvasState'
-import { useWorkspaceCanvasLifecycleBindings } from '../../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useCanvasLifecycleBindings'
+import { DEFAULT_AGENT_SETTINGS } from '../../../src/contexts/settings/domain/agentSettings'
+import type { CanvasFocusRequest } from '../../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/types'
+import {
+  CanvasCommandsProvider,
+  createCanvasCommandsStub,
+} from '../../support/canvasCommandsHarness'
+import { CanvasEffects } from '../../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/CanvasEffects'
 import type {
   TerminalNodeData,
   WorkspaceState,
 } from '../../../src/contexts/workspace/presentation/renderer/types'
 
-// The commit point as `useCanvasLifecycleBindings` wires it: next to the real entry
+// The commit point as `CanvasEffects` wires it: next to the real entry
 // (`useViewportNavigation`) and the real focus-target-zoom preview, under a real React Flow whose
-// d3 transitions run on the fake clock. The order the bindings call them in is what these rows pin:
+// d3 transitions run on the fake clock. The order `CanvasEffects` calls them in is what these rows pin:
 // layout setups run in call order, so the commit point has to subscribe before the entry places
 // the camera, and the preview (a passive effect) restores after the commit point has resumed.
 
@@ -62,6 +67,8 @@ const round = (value: number) => Math.round(value * 1000) / 1000
 let flowStoreRef: ReturnType<typeof useStoreApi> | null = null
 let storeWrites: number
 
+const commandsStub = createCanvasCommandsStub()
+
 function alwaysFalse(): boolean {
   return false
 }
@@ -69,37 +76,23 @@ function noop(): void {}
 
 function MiniCanvas({ workspaceId }: { workspaceId: string }): React.JSX.Element {
   const c = useControls()
+  const focusRequest = useMemo<CanvasFocusRequest | null>(
+    () =>
+      c.focusNodeId ? { kind: 'node', nodeId: c.focusNodeId, sequence: c.focusSequence } : null,
+    [c.focusNodeId, c.focusSequence],
+  )
   const viewport =
     useAppStore(
       state => state.workspaces.find(candidate => candidate.id === workspaceId)?.viewport,
     ) ?? A_CAMERA
-  const rf = useReactFlow<Node<TerminalNodeData>>()
   flowStoreRef = useStoreApi()
-  const canvasState = useWorkspaceCanvasState({ nodes: NO_NODES, spaces: [] })
+  const canvasRef = useRef<HTMLDivElement | null>(null)
   const expandNode = useCallback(
     (id: string) => (id === 'b-node' && workspaceId === B ? B_NODE : undefined),
     [workspaceId],
   )
-  useWorkspaceCanvasLifecycleBindings({
-    workspaceId,
-    canvasState,
-    reactFlow: rf,
-    agentSettings: { focusNodeTargetZoom: c.targetZoom },
-    focusNodeId: c.focusNodeId,
-    focusSequence: c.focusSequence,
-    expandNode,
-    focusSpaceInViewport: alwaysFalse,
-    nodes: NO_NODES,
-    isFocusNodeTargetZoomPreviewing: c.preview,
-    requestNodeDelete: noop,
-  })
   return (
-    <div
-      ref={node => {
-        canvasState.canvasRef.current = node
-      }}
-      className="workspace-canvas"
-    >
+    <div ref={canvasRef} className="workspace-canvas">
       <ReactFlow
         nodes={NO_NODES}
         edges={NO_EDGES}
@@ -107,6 +100,28 @@ function MiniCanvas({ workspaceId }: { workspaceId: string }): React.JSX.Element
         minZoom={0.1}
         maxZoom={2}
       />
+      {/* The host's later sibling, as in the canvas: its effects run after the flow's. */}
+      <CanvasCommandsProvider commands={commandsStub}>
+        <CanvasEffects
+          workspaceId={workspaceId}
+          workspacePath={`/tmp/${workspaceId}`}
+          canvasRef={canvasRef}
+          shortcutsEnabled={true}
+          activeSpaceId={null}
+          agentSettings={DEFAULT_AGENT_SETTINGS}
+          terminalDisplayMetrics={{ fontSize: 13 }}
+          focusNodeTargetZoom={c.targetZoom}
+          isFocusNodeTargetZoomPreviewing={c.preview}
+          focusRequest={focusRequest}
+          expandNode={expandNode}
+          focusSpaceInViewport={alwaysFalse}
+          requestNodeClose={async () => undefined}
+          requestNodeDelete={noop}
+          listAgentSessions={async () => []}
+          abortDragIfGrabbedWindowGone={noop}
+          closeSpaceExplorer={noop}
+        />
+      </CanvasCommandsProvider>
     </div>
   )
 }
@@ -171,7 +186,16 @@ beforeEach(() => {
   Object.defineProperty(window, 'opencoveApi', {
     configurable: true,
     writable: true,
-    value: { meta: { isTest: true, platform: 'darwin' } },
+    value: {
+      meta: { isTest: true, platform: 'darwin' },
+      // The completion hook of CanvasEffects subscribes to the pty events.
+      pty: {
+        onData: () => () => undefined,
+        onExit: () => () => undefined,
+        onState: () => () => undefined,
+        onMetadata: () => () => undefined,
+      },
+    },
   })
   useAppStore.setState({
     workspaces: [workspace(A, A_CAMERA), workspace(B, B_CAMERA)],
@@ -202,7 +226,7 @@ async function mount(): Promise<void> {
   storeWrites = 0
 }
 
-describe('the commit point as the lifecycle bindings wire it', () => {
+describe('the commit point as CanvasEffects wires it', () => {
   it("commits B's focused camera when a switch carries a focus request that is placed instantly", async () => {
     // reduced motion: the entry places the target with duration 0, inside the switch commit
     Object.defineProperty(window, 'matchMedia', {

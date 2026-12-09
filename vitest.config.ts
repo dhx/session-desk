@@ -40,6 +40,9 @@ export default defineConfig({
       jsx: 'automatic',
     },
 
+    // Vitest 5 defaults to true; keep the Vitest 4 behaviour (history survives beforeAll and setup files).
+    clearMocks: false,
+
     // 自动加载 setup 文件
     setupFiles: ['./tests/support/vitest.setup.ts'],
     // Build once before workers, including direct spec and coverage invocations.
@@ -86,6 +89,15 @@ export default defineConfig({
       'tests/unit/scripts/ci-web-suites.spec.ts',
       'tests/unit/scripts/ci-worker-ownership-native.spec.ts',
       'tests/unit/scripts/windowsNativeArgumentsCi.spec.ts',
+      'tests/unit/scripts/ci-capacity-workflows.spec.ts',
+      'tests/unit/scripts/ci-required-check.spec.ts',
+      'tests/unit/scripts/ci-unit-shards.spec.ts',
+      'tests/unit/scripts/ci-windows-install.spec.ts',
+      'tests/unit/scripts/coverage-timeout.spec.ts',
+      'tests/unit/scripts/pnpm-toolchain.spec.ts',
+      // Reads the macOS requirement of the desktop app from README.md and README_ZH.md; Session
+      // Desk ships no desktop app and has its own README.
+      'tests/unit/scripts/mac-minimum-system-version.spec.ts',
     ],
 
     // 覆盖率配置

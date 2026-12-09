@@ -15,15 +15,35 @@ export type { TerminalResolvedFileTarget } from '../../domain/links/terminalLink
 
 export type TerminalLinkStatResult =
   | { kind: 'file' | 'directory' | 'unknown' }
-  | { reason: 'not_found' | 'forbidden' | 'unavailable' }
+  | { reason: 'not_found' | 'forbidden' | 'unavailable' | 'outside_mount' | 'not_approved' }
   | null
 
 export type TerminalLinkStatPort = (
   reference: TerminalLinkFileReference,
 ) => Promise<TerminalLinkStatResult>
 
-/** Verifies a single identity; callers own cancellation and activation after resolution. */
+/** Callers own cancellation and activation after filesystem verification. */
 export async function resolveTerminalLinkTarget(
+  input: TerminalLinkTargetInput,
+  source: TerminalLinkSourceContext,
+  stat: TerminalLinkStatPort,
+): Promise<TerminalLinkTargetResolution> {
+  const resolution = await resolveSingleTarget(input, source, stat)
+  if (
+    input.kind === 'file' &&
+    input.fallback &&
+    resolution.status === 'unresolved' &&
+    resolution.reason === 'not_found'
+  ) {
+    return {
+      ...(await resolveSingleTarget(input.fallback, source, stat)),
+      fallback: input.fallback,
+    }
+  }
+  return resolution
+}
+
+async function resolveSingleTarget(
   input: TerminalLinkTargetInput,
   source: TerminalLinkSourceContext,
   stat: TerminalLinkStatPort,
@@ -50,7 +70,7 @@ export async function resolveTerminalLinkTarget(
   if (prepared.status === 'unresolved') {
     return prepared
   }
-  const reference: TerminalLinkFileReference = {
+  let reference: TerminalLinkFileReference = {
     uri: prepared.uri,
     ...(source.mountId ? { mountId: source.mountId } : {}),
     ...(source.endpointId ? { endpointId: source.endpointId } : {}),
@@ -58,6 +78,16 @@ export async function resolveTerminalLinkTarget(
   let entry: TerminalLinkStatResult
   try {
     entry = await stat(reference)
+    if (
+      entry &&
+      'reason' in entry &&
+      entry.reason === 'outside_mount' &&
+      reference.mountId &&
+      (source.endpointId ?? 'local') === 'local'
+    ) {
+      reference = { uri: reference.uri, endpointId: 'local' }
+      entry = await stat(reference)
+    }
   } catch {
     return { status: 'unresolved', reason: 'unavailable' }
   }

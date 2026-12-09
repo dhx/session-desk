@@ -50,4 +50,9 @@ export const deSpaceExplorer = {
   deletePrompt: '„{{name}}“ in den Papierkorb verschieben?',
   moveTitle: 'Datei oder Ordner verschieben',
   movePrompt: '„{{name}}“ nach {{target}} verschieben?',
+  outsideMount:
+    'Dieser Ordner liegt außerhalb des Mounts des Projekts und kann hier nicht angezeigt werden.',
+  outsideWorkerMount:
+    'Dieser Ordner liegt außerhalb des Mounts des Workers und kann hier nicht angezeigt werden.',
+  approveFolder: 'Ordner freigeben',
 } as const

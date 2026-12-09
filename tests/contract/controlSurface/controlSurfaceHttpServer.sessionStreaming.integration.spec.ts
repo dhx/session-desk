@@ -5,8 +5,14 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import WebSocket from 'ws'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { registerControlSurfaceHttpServer } from '../../../src/app/main/controlSurface/controlSurfaceHttpServer'
+
+// A fixed modern ConPTY: the answer is told apart from null and from "absent" on any test machine.
+const FRONT_WINDOWS_PTY = { backend: 'conpty', buildNumber: 22631 }
+vi.mock('../../../src/platform/terminal/presentation/runtimeWindowsPty', () => ({
+  resolveRuntimeWindowsPty: () => ({ backend: 'conpty', buildNumber: 22631 }),
+}))
 import type { TerminalSessionStateEvent } from '../../../src/shared/contracts/dto'
 import type { ControlSurfacePtyRuntime } from '../../../src/app/main/controlSurface/handlers/sessionPtyRuntime'
 import { createApprovedWorkspaceStoreForPath } from '../../../src/contexts/workspace/infrastructure/approval/ApprovedWorkspaceStoreCore'
@@ -47,7 +53,7 @@ describe('Control Surface HTTP server (session streaming integration)', () => {
       }) => void
     >()
 
-    const writes: Array<{ sessionId: string; data: string }> = []
+    const writes: Array<{ sessionId: string; data: string; encoding?: string }> = []
     const resizes: Array<{
       sessionId: string
       cols: number
@@ -71,8 +77,8 @@ describe('Control Surface HTTP server (session streaming integration)', () => {
 
     const ptyRuntime: TestPtyRuntime = {
       spawnSession: async () => ({ sessionId: spawnSessionId() }),
-      write: (sessionId: string, data: string) => {
-        writes.push({ sessionId, data })
+      write: (sessionId: string, data: string, encoding?: 'utf8' | 'binary') => {
+        writes.push({ sessionId, data, ...(encoding === undefined ? {} : { encoding }) })
       },
       resize: async input => {
         resizes.push({
@@ -182,7 +188,12 @@ describe('Control Surface HTTP server (session streaming integration)', () => {
       })
 
       sendJson(controller, { type: 'hello', protocolVersion: 1, client: { kind: 'cli' } })
-      await waitForMessage(controller, message => message && message.type === 'hello_ack')
+      const controllerHello = await waitForMessage<{ server?: { windowsPty?: unknown } }>(
+        controller,
+        message => message && message.type === 'hello_ack',
+      )
+      // The handshake names this machine's ConPTY (null off Windows) for a hub that fronts this Worker.
+      expect(controllerHello.server?.windowsPty).toEqual(FRONT_WINDOWS_PTY)
       sendJson(controller, { type: 'attach', sessionId, role: 'controller' })
       const controllerAttached = await waitForMessage<{ type: string; role: string }>(
         controller,
@@ -250,6 +261,35 @@ describe('Control Surface HTTP server (session streaming integration)', () => {
         writes.some(write => write.sessionId === sessionId && write.data === writePayload),
       ).toBe(true)
 
+      // A wheel report past column 95 reaches the Worker as 'binary'; dropping the encoding writes
+      // its bytes above 0x7f as UTF-8 (#795).
+      const binaryPayload = '\u001b[M`\u0098\u0098'
+      sendJson(viewer, { type: 'write', sessionId, data: binaryPayload, encoding: 'binary' })
+      await waitForCondition(async () =>
+        writes.some(write => write.data === binaryPayload && write.encoding === 'binary'),
+      )
+      expect(writes.find(write => write.data === writePayload)?.encoding).toBeUndefined()
+
+      // An encoding this Worker does not know drops that write with a per-session error. It is
+      // neither text (bytes above 0x7f would be corrupted) nor a reason to close the socket, which
+      // every terminal of the desktop shares.
+      const viewerErrorsBefore = viewerMessages.filter(message => message.type === 'error').length
+      sendJson(viewer, { type: 'write', sessionId, data: 'dropped\r', encoding: 'base64' })
+      await waitForCondition(
+        async () =>
+          viewerMessages.filter(message => message.type === 'error').length > viewerErrorsBefore,
+      )
+      expect(viewerMessages.filter(message => message.type === 'error').at(-1)).toMatchObject({
+        code: 'session.invalid_write_encoding',
+        sessionId,
+      })
+      sendJson(viewer, { type: 'write', sessionId, data: 'after\r', encoding: 'utf8' })
+      await waitForCondition(async () =>
+        writes.some(write => write.data === 'after\r' && write.encoding === undefined),
+      )
+      expect(writes.some(write => write.data === 'dropped\r')).toBe(false)
+      expect(viewer.readyState).toBe(WebSocket.OPEN)
+
       sendJson(controller, {
         type: 'resize',
         sessionId,
@@ -311,6 +351,8 @@ describe('Control Surface HTTP server (session streaming integration)', () => {
       expect(presentationSnapshot.data.value?.cols).toBe(100)
       expect(presentationSnapshot.data.value?.rows).toBe(32)
       expect(presentationSnapshot.data.value?.serializedScreen).toContain('presentation-ready')
+      // The Worker states the ConPTY its own mirror parses with (null off Windows), never omits it.
+      expect(presentationSnapshot.data.value?.windowsPty).toEqual(FRONT_WINDOWS_PTY)
 
       const controllerStatePromise = waitForMessage<{ type: string; state: string }>(
         controller,

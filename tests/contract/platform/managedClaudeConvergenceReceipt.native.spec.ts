@@ -7,6 +7,7 @@ import { createControlSurface } from '@app/main/controlSurface/controlSurface'
 import { registerSyncHandlers } from '@app/main/controlSurface/handlers/syncHandlers'
 import { stateWithAgent, tupleA, tupleB } from './managedClaudeResumeBindingFixtures'
 import { staleManagedPublication } from '../../support/convergence/staleManagedPublication'
+import { approveNoRoots } from '../../support/stateRootApproval'
 
 let store: Awaited<ReturnType<typeof createPersistenceStore>> | undefined
 afterEach(() => {
@@ -54,7 +55,7 @@ describeWithElectronNativeModules('managed Claude convergence correction precond
           })
         }
         const control = createControlSurface()
-        registerSyncHandlers(control, async () => s)
+        registerSyncHandlers(control, async () => s, approveNoRoots)
         const result = await control.invoke(
           createControlSurfaceHttpServerContext({
             enableWebShell: false,
@@ -113,6 +114,7 @@ describeWithElectronNativeModules('managed Claude adapter correction provenance'
       const { vi } = await import('vitest')
       const { createBrowserPersistenceApi } =
         await import('@app/renderer/browser/browserOpenCoveApi.persistence')
+      const { withWebRawWrite } = await import('../../support/convergence/webRawWrite')
       const { createRemotePersistenceStore } =
         await import('@app/main/controlSurface/remote/remotePersistenceStore')
       const { normalizeAgentSettings } = await import('@contexts/settings/domain/agentSettings')
@@ -129,7 +131,7 @@ describeWithElectronNativeModules('managed Claude adapter correction provenance'
       const canonical = (await s.readAppStateSnapshot!())!
       const proposed = staleManagedPublication(canonical.state, 'agent', 1300)
       const control = createControlSurface()
-      registerSyncHandlers(control, async () => s)
+      registerSyncHandlers(control, async () => s, approveNoRoots)
       const ctx = createControlSurfaceHttpServerContext({
         enableWebShell: false,
         ptyProtocolVersion: 1,
@@ -156,7 +158,8 @@ describeWithElectronNativeModules('managed Claude adapter correction provenance'
         const api =
           adapter === 'web'
             ? (() => {
-                const web = createBrowserPersistenceApi()
+                // #889: the Web client has no raw write; another client's replacement is simulated.
+                const web = withWebRawWrite(createBrowserPersistenceApi())
                 return {
                   read: web.readAppState,
                   write: (state: unknown) => web.writeAppState({ state }),

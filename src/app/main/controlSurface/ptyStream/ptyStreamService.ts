@@ -8,6 +8,8 @@ import type { Duplex } from 'node:stream'
 import type { WebSessionManager } from '../http/webSessionManager'
 import type { ControlSurfacePtyRuntime } from '../handlers/sessionPtyRuntime'
 import { PtyStreamHub } from './ptyStreamHub'
+import { resolveRuntimeWindowsPty } from '../../../../platform/terminal/presentation/runtimeWindowsPty'
+import { sendPtyError } from './ptyStreamWire'
 import type {
   TerminalRecoveryFlushResult,
   TerminalRecoveryOwner,
@@ -22,6 +24,7 @@ import {
   normalizePtyStreamPositiveInt as normalizePositiveInt,
   normalizePtyStreamRole as normalizeRole,
   normalizePtyStreamWriteData as normalizePtyWriteData,
+  normalizePtyStreamWriteEncoding as normalizePtyWriteEncoding,
 } from './ptyStreamMessageValidation'
 import { createPtyStreamPresentationResetBarrier } from './ptyStreamService.presentationResetBarrier'
 import { normalizeTerminalAgentReexecInput } from '../../../../shared/runtime/terminalAgentReexec'
@@ -79,6 +82,7 @@ export function createPtyStreamService(options: {
   ptyRuntime: ControlSurfacePtyRuntime
   replayWindowMaxBytes: number
   allowQueryToken?: boolean
+  onGeometryCommitted?: (event: { sessionId: string; cols: number; rows: number }) => void
 }): PtyStreamService {
   const allowQueryToken = options.allowQueryToken === true
   let recoveryOwner: TerminalRecoveryOwner | null = null
@@ -88,6 +92,7 @@ export function createPtyStreamService(options: {
     ptyRuntime: options.ptyRuntime,
     agentRuns: options.agentRuns,
     replayWindowMaxBytes: options.replayWindowMaxBytes,
+    onGeometryCommitted: options.onGeometryCommitted,
     onPresentationMutation: sessionId => {
       recoveryOwner?.notePresentationMutation({ sessionId })
     },
@@ -303,6 +308,8 @@ export function createPtyStreamService(options: {
               protocolVersion: PTY_STREAM_PROTOCOL_VERSION,
               server: {
                 instanceId,
+                // The ConPTY of this machine, for a hub that mirrors the sessions it hosts here.
+                windowsPty: resolveRuntimeWindowsPty(),
               },
               capabilities: {
                 roles: ['viewer', 'controller'],
@@ -417,7 +424,20 @@ export function createPtyStreamService(options: {
           return
         }
 
-        hub.write({ clientId: state.clientId, sessionId, data })
+        const encoding = normalizePtyWriteEncoding(message.encoding)
+        if (encoding === null) {
+          // Not text: bytes above 0x7f would be corrupted. Not a close: the socket carries every
+          // terminal of this client, and a newer client may send an encoding this Worker lacks.
+          sendPtyError(
+            ws,
+            sessionId,
+            'session.invalid_write_encoding',
+            'Unsupported write encoding; the write was dropped.',
+          )
+          return
+        }
+
+        hub.write({ clientId: state.clientId, sessionId, data, ...encoding })
         return
       }
 

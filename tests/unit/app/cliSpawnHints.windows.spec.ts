@@ -16,7 +16,9 @@ it.runIf(process.platform === 'win32')(
         nodes: [{ nodeId, title: 'Reviewer', kind: 'agent', depth: 2, state: 'running' }],
       },
     })!.hint
-    const command = hint.slice(hint.indexOf('opencove agent stop --node ')).replace(/\.$/, '')
+    const command = hint
+      .slice(hint.indexOf('opencove agent stop --node '))
+      .split(' (closes the window)')[0]
     const root = await mkdtemp(join(tmpdir(), 'opencove-cmd-recovery-'))
     try {
       // Capture cmd's actual positional arguments, including any literal single quotes.
@@ -29,7 +31,7 @@ it.runIf(process.platform === 'win32')(
       })
       expect(stdout.trim()).toBe(`[agent][stop][--node][${nodeId}]`)
     } finally {
-      await rm(root, { recursive: true, force: true })
+      await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 })
     }
   },
 )

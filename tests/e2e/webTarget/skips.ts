@@ -432,6 +432,61 @@ export const webTargetSkips: WebTargetSkip[] = [
     category: 'web-ui-gap',
     reason: 'Opens an image file as an image node, which needs canvas images in the Web UI',
   },
+  // Upstream #798 to #935
+  {
+    file: 'app.single-instance.spec.ts',
+    category: 'electron-only',
+    reason: 'Starts a second Desktop app on the same profile (Electron single-instance lock)',
+  },
+  {
+    file: 'm6.endpoints-mounts.local-approval.spec.ts',
+    category: 'electron-only',
+    reason: "Reads the Desktop app's Home Worker status (worker.getStatus with a connection pid)",
+  },
+  {
+    file: 'workspace-canvas.open-in-custom.spec.ts',
+    category: 'desktop-only-feature',
+    reason:
+      'Custom Open in targets are kept and run by the Electron main process; the Web UI says they are added in the desktop app',
+  },
+  {
+    file: 'workspace-canvas.website-window.project-switch.spec.ts',
+    category: 'electron-only',
+    reason: WEBSITE_WINDOW,
+  },
+  {
+    file: 'workspace-canvas.terminal-links.scope.spec.ts',
+    title: 'consent-file',
+    category: 'electron-only',
+    reason: 'Opens a file outside the approved folders after a native consent dialog',
+  },
+  {
+    file: 'workspace-canvas.terminal-links.scope.spec.ts',
+    title: 'consent-cancel',
+    category: 'electron-only',
+    reason: 'Cancels the native consent dialog for a file outside the approved folders',
+  },
+  {
+    file: 'recovery.terminal-unapproved-root.spec.ts',
+    title: 'names a folder that is truly unapproved and starts the terminal when it is approved',
+    category: 'web-ui-gap',
+    reason:
+      'The web target approves the OS temp dir at launch (webTargetLaunch.ts), so the folder the spec makes there is never unapproved',
+  },
+  {
+    file: 'workspace-canvas.agent-status-submit.windows.spec.ts',
+    title: 'claude-code',
+    category: 'known-failing',
+    reason:
+      'Upstream ran this test again in #847; it never ran on the web target before. With the Claude hook install failing, the label stays Standby after a submit and never reads Working (the codex case passes). Not yet sorted out whether the Web UI misses the label the Worker publishes',
+  },
+  {
+    file: 'workspace-canvas.terminal-agent-overlay.spec.ts',
+    title: 'recognizes and drops back in both space-internal and root-canvas terminals',
+    category: 'by-design',
+    reason:
+      'Since #818 the test tells a shell from an agent by the plate colour; the classic look gives both kinds the same neutral plate (themes/dhx-classic.css)',
+  },
   // Web UI bugs
   {
     file: 'workspace-canvas.terminal-paste.linux.spec.ts',

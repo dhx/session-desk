@@ -7,6 +7,7 @@ import { AgentRunStateRuntime } from '../../../../contexts/agent/application/Age
 import { AgentRunStateRegistry } from '../../../../contexts/agent/application/AgentRunStateRegistry'
 import type { TerminalSessionStateEvent } from '../../../../shared/contracts/dto'
 import type { SessionState } from './ptyStreamState'
+import { createAgentRunDiagnosticSink } from './agentRunDiagnostics'
 
 export function createWorkerAgentRunState(
   epoch = randomUUID(),
@@ -16,6 +17,7 @@ export function createWorkerAgentRunState(
     membership?: ArchiveMembership
     isRemote?: (locator: { nodeId: string } | { sessionId: string }) => boolean
   } = {},
+  userDataPath = process.env.OPENCOVE_USER_DATA_DIR?.trim(),
 ): AgentRunStateRuntime {
   return new AgentRunStateRuntime(
     new AgentRunStateRegistry({
@@ -23,6 +25,7 @@ export function createWorkerAgentRunState(
       epoch,
       now,
       createTurnId: randomUUID,
+      onDegraded: createAgentRunDiagnosticSink(userDataPath),
       schedule: (callback, delay) => {
         const timer = setTimeout(callback, delay)
         timer.unref()
@@ -37,19 +40,10 @@ export function connectAgentRunStateTransport(
   ensureSession: (id: string) => SessionState,
   broadcast: (event: TerminalSessionStateEvent) => void,
 ): void {
-  const baseline = runtime.registry.list()
-  runtime.registry.subscribe(
-    { epoch: baseline.epoch, afterSeq: baseline.seq },
-    { types: ['agent.state_changed'] },
-    event => {
-      if (event.type === 'resync_required') {
-        return
-      }
-      const session = ensureSession(event.snapshot.sessionId)
-      const projection = runtime.project(event.snapshot)
-      session.agentStateBySource.clear()
-      session.agentStateBySource.set(projection.source!, projection)
-      broadcast(projection)
-    },
-  )
+  runtime.subscribeProjections(projection => {
+    const session = ensureSession(projection.sessionId)
+    session.agentStateBySource.clear()
+    session.agentStateBySource.set(projection.source!, projection)
+    broadcast(projection)
+  })
 }

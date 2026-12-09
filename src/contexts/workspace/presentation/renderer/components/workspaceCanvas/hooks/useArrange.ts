@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect } from 'react'
 import {
   getViewportForBounds,
-  useStore,
+  useStoreApi,
   type Edge,
   type Node,
   type ReactFlowInstance,
@@ -19,6 +19,7 @@ import {
   type WorkspaceArrangeWarning,
 } from '../../../utils/workspaceArrange'
 import { resolveWorkspaceCanvasAnimationDuration } from '../helpers'
+import { useCanvasCamera } from '../canvasCamera'
 import type { ShowWorkspaceCanvasMessage } from '../types'
 import { useCanvasNodeWriter } from './useCanvasNodeWriter'
 import { bindWorkspaceCanvasArrangeInSpaceTestAction } from '../testHarness'
@@ -81,10 +82,12 @@ export function useWorkspaceCanvasArrange({
   const readDocument = useReadCanvasDocument()
   const { requestPersistFlush } = useCanvasDocumentCommands()
   const { updateCanvasDocument } = useCanvasNodeWriter()
-  const viewportWidth = useStore(state => state.width)
-  const viewportHeight = useStore(state => state.height)
-  const viewportMinZoom = useStore(state => state.minZoom)
-  const viewportMaxZoom = useStore(state => state.maxZoom)
+  // The frame after an arrange moves the camera of the canvas that arranged, and only while it is
+  // shown (#821 item 5, U1).
+  const camera = useCanvasCamera(reactFlow)
+  // The size of the canvas and its zoom limits are read when the arrange runs, never subscribed to:
+  // a resize renders no hook of `WorkspaceCanvasInner` (S9 of #647).
+  const flowStore = useStoreApi()
 
   // Plans from the nodes and the Spaces of the document when the write runs, and writes the nodes
   // and the Spaces together. A layout that changes nothing returns the document it was given, so
@@ -130,6 +133,12 @@ export function useWorkspaceCanvasArrange({
             return
           }
 
+          const {
+            width: viewportWidth,
+            height: viewportHeight,
+            minZoom: viewportMinZoom,
+            maxZoom: viewportMaxZoom,
+          } = flowStore.getState()
           const width = viewportWidth > 0 ? viewportWidth : DEFAULT_VIEWPORT_WIDTH
           const height = viewportHeight > 0 ? viewportHeight : DEFAULT_VIEWPORT_HEIGHT
           const maxZoom = Math.max(viewportMinZoom, Math.min(viewportMaxZoom, focusNodeTargetZoom))
@@ -142,14 +151,14 @@ export function useWorkspaceCanvasArrange({
             0.16,
           )
 
-          void reactFlow.setViewport(viewport, {
+          void camera.setViewport(viewport, {
             duration: resolveWorkspaceCanvasAnimationDuration(220),
           })
           return
         }
 
         if (document.nodes.length > 0) {
-          void reactFlow.fitView({
+          void camera.fitView({
             padding: 0.16,
             duration: resolveWorkspaceCanvasAnimationDuration(220),
           })
@@ -158,17 +167,7 @@ export function useWorkspaceCanvasArrange({
 
       return result
     },
-    [
-      readAgentSettings,
-      readDocument,
-      reactFlow,
-      requestPersistFlush,
-      updateCanvasDocument,
-      viewportHeight,
-      viewportMaxZoom,
-      viewportMinZoom,
-      viewportWidth,
-    ],
+    [camera, flowStore, readAgentSettings, readDocument, requestPersistFlush, updateCanvasDocument],
   )
 
   const arrangeAll = useCallback(

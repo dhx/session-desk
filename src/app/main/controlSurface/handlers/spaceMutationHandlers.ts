@@ -25,7 +25,7 @@ import {
   updateSpaceAttributes,
 } from '../../../../contexts/space/application'
 import { resolveSpaceMountContext } from '../../../../contexts/space/application'
-import { isPathInsideOrEqual } from '../../../../contexts/space/application'
+import { isPathWithinRoot } from '../../../../shared/utils/mountPathScope'
 import { normalizeAgentSettings } from '../../../../contexts/settings/domain'
 import { resolveAgentNodeSize } from '../../../../contexts/workspace/domain'
 
@@ -194,7 +194,7 @@ export function registerSpaceMutationHandlers(
         })
         if (
           !context.mount ||
-          (input.directoryPath && !isPathInsideOrEqual(context.mount.rootPath, input.directoryPath))
+          (input.directoryPath && !isPathWithinRoot(context.mount.rootPath, input.directoryPath))
         ) {
           invalid(
             input.directoryPath

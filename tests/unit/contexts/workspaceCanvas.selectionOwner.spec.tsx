@@ -1,14 +1,15 @@
-import React, { useRef, type ReactNode } from 'react'
+import React, { type ReactNode } from 'react'
 import { act, renderHook } from '@testing-library/react'
 import { ReactFlowProvider, type Edge, type Node, type ReactFlowInstance } from '@xyflow/react'
 import { describe, expect, it, vi } from 'vitest'
 import { useWorkspaceCanvasSelectNode } from '@contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useSelectNode'
-import { useWorkspaceCanvasState } from '@contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useCanvasState'
+import { useCanvasStateForTest } from '../../support/canvasStateForTest'
 import { useWorkspaceCanvasApplyNodeChanges } from '@contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useApplyNodeChanges'
 import { useWorkspaceCanvasSpaceOwnership } from '@contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useSpaceOwnership'
 import type { WorkspaceCanvasNodeDragSession } from '@contexts/workspace/presentation/renderer/components/workspaceCanvas/hooks/useNodeDragSession'
 import {
   useCanvasInteraction,
+  useCanvasInteractionCommands,
   useCanvasSelectionCommands,
   useReadCanvasSelection,
 } from '@contexts/workspace/presentation/renderer/store/canvasStoreContext'
@@ -62,9 +63,6 @@ function renderSelectionOwner() {
   ]
   const order: string[] = []
   const session: WorkspaceCanvasNodeDragSession = {
-    nodeDragPointerAnchorRef: { current: null },
-    dragBaselinePositionByIdRef: { current: null },
-    dragBaselineSpaceRectByIdRef: { current: null },
     beginNodeDragSession: vi.fn(),
     endNodeDragSession: vi.fn(),
     clearNodeDragProjection: vi.fn(),
@@ -92,20 +90,18 @@ function renderSelectionOwner() {
       const publishers = useWorkspaceCanvasNodePublishers({
         workspaceId: CANVAS_STORE_TEST_WORKSPACE_ID,
       })
-      const canvas = useWorkspaceCanvasState({
+      const canvas = useCanvasStateForTest({
         nodes: documentNodes,
         spaces,
       })
       // What the flow host shows: the committed view with the live nodes of a gesture applied.
       const liveNodes = useCanvasInteraction(selectLiveNodes)
       const shown = applyLiveNodes(canvas.flowNodes, liveNodes)
-      const isNodeDraggingRef = useRef(false)
-      const apply = useWorkspaceCanvasApplyNodeChanges({
-        onSelectedNodeIdsChange: ids => {
-          order.push(`select:${ids.join(',')}`)
-          canvas.syncSelectedNodeIds(ids)
-        },
+      const readSelectionNow = useReadCanvasSelection()
+      const { applyChanges: apply } = useWorkspaceCanvasApplyNodeChanges({
         onNodesChange: frame => {
+          // The change path writes the selection to the store before it publishes the frame.
+          order.push(`select:${readSelectionNow().nodeIds.join(',')}`)
           order.push('publish')
           publishers.publishLiveNodesChange(frame)
         },
@@ -114,12 +110,9 @@ function renderSelectionOwner() {
         clearAgentLaunchToken: vi.fn(),
         normalizePosition: (_id, point) => point,
         applyPendingScrollbacks: nodes => nodes,
-        nodes: canvas.flowNodes,
-        isNodeDraggingRef,
         nodeDragSession: session,
       })
       const select = useWorkspaceCanvasSelectNode()
-      const exclusiveNodeDragAnchorIdRef = useRef<string | null>(null)
       const reactFlow = {
         screenToFlowPosition: ({ x, y }: { x: number; y: number }) => ({ x, y }),
         getNodes: () => canvas.flowNodes,
@@ -130,7 +123,6 @@ function renderSelectionOwner() {
         workspacePath: '/tmp/repo',
         reactFlow,
         nodeDragSession: session,
-        exclusiveNodeDragAnchorIdRef,
         hideWorktreeMismatchDropWarning: true,
       })
       return {
@@ -141,6 +133,7 @@ function renderSelectionOwner() {
         select,
         ownership,
         selection: useCanvasSelectionCommands(),
+        interaction: useCanvasInteractionCommands(),
         readSelection: useReadCanvasSelection(),
       }
     },
@@ -223,22 +216,24 @@ describe('canvas selection owner', () => {
   it('clears a removed selection and leaves a custom selection draft in control', () => {
     const { result } = renderSelectionOwner()
     act(() => result.current.apply([{ type: 'select', id: 'peer', selected: true }]))
-    result.current.canvas.selectionDraftRef.current = {
-      startX: 0,
-      startY: 0,
-      currentX: 100,
-      currentY: 100,
-      pointerId: 1,
-      toggleSelection: false,
-      selectedNodeIdsAtStart: ['peer'],
-      selectedSpaceIdsAtStart: [],
-      startSpaceId: null,
-      phase: 'active',
-    }
+    act(() =>
+      result.current.interaction.startSelectionDraft({
+        startX: 0,
+        startY: 0,
+        currentX: 100,
+        currentY: 100,
+        pointerId: 1,
+        toggleSelection: false,
+        selectedNodeIdsAtStart: ['peer'],
+        selectedSpaceIdsAtStart: [],
+        startSpaceId: null,
+        phase: 'active',
+      }),
+    )
     act(() => result.current.canvas.syncSelectedNodeIds([]))
     expect(result.current.canvas.selectedNodeIds).toEqual(['peer'])
     expect(result.current.readSelection().nodeIds).toEqual(['peer'])
-    result.current.canvas.selectionDraftRef.current = null
+    act(() => result.current.interaction.endSelectionDraft())
 
     act(() => result.current.apply([{ type: 'remove', id: 'peer' }]))
     expect(result.current.canvas.selectedNodeIds).toEqual([])

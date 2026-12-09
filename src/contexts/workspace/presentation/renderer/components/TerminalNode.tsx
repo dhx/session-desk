@@ -74,6 +74,9 @@ export function TerminalNode({
   onClose,
   onCopyLastMessage,
   onReloadSession,
+  approvalFolder,
+  onApproveFolder,
+  onRetryPreparation,
   onListSessions,
   onSwitchSession,
   onResize,
@@ -276,11 +279,13 @@ export function TerminalNode({
     [cancelWebglCanvasTransformCleanup, kind, nodeId, sessionId, terminalProvider],
   )
 
+  const presentedKind = isAgentPresentation ? 'agent' : kind
   const applyTerminalTheme = useTerminalThemeApplier({
     terminalRef,
     containerRef,
     terminalThemeMode,
     terminalLifecycleKey: `${sessionId}:${terminalClientResetVersion}`,
+    presentedKind,
   })
   const { transcriptRef, scheduleTranscriptSync } = useTerminalTestTranscriptMirror({
     enabled: (isTestEnvironment || diagnosticsEnabled) && !transcriptMirrorDisabled,
@@ -428,7 +433,7 @@ export function TerminalNode({
   return (
     <TerminalNodeFrame
       transparentBackground={terminalTransparentBackground}
-      geometryFeedback={
+      overlay={
         <TerminalGeometryFeedback
           terminal={terminalRef.current}
           onRetry={() => commitTerminalGeometry('frame_commit')}
@@ -437,7 +442,7 @@ export function TerminalNode({
       linkOptions={linkOptions}
       title={title}
       fixedTitlePrefix={fixedTitlePrefix}
-      kind={isAgentPresentation ? 'agent' : kind}
+      kind={presentedKind}
       agentProvider={terminalProvider}
       labelColor={labelColor}
       agentExecutionDirectory={agentExecutionDirectory}
@@ -468,6 +473,9 @@ export function TerminalNode({
       onCopyLastMessage={onCopyLastMessage}
       headerLinks={<PluginNodeHeaderActions nodeId={nodeId} />}
       onReloadSession={onReloadSession}
+      approvalFolder={approvalFolder}
+      onApproveFolder={onApproveFolder}
+      onRetryPreparation={onRetryPreparation}
       onListSessions={onListSessions}
       onSwitchSession={onSwitchSession}
       find={findState}

@@ -1,3 +1,5 @@
+import { normalizeAgentSettings } from '../../../contexts/settings/domain'
+import { normalizePersistedAppState } from '../../../platform/persistence/sqlite/normalize'
 import type { IpcRegistrationDisposable } from './types'
 import { registerAgentIpcHandlers } from '../../../contexts/agent/presentation/main-ipc/register'
 import { registerPtyIpcHandlers } from '../../../contexts/terminal/presentation/main-ipc/register'
@@ -7,6 +9,10 @@ import { registerTaskIpcHandlers } from '../../../contexts/task/presentation/mai
 import { registerClipboardIpcHandlers } from '../../../contexts/clipboard/presentation/main-ipc/register'
 import { registerWorkspaceIpcHandlers } from '../../../contexts/workspace/presentation/main-ipc/register'
 import { createApprovedWorkspaceStore } from '../../../contexts/workspace/infrastructure/approval/ApprovedWorkspaceStore'
+import {
+  createApprovedRootsAdoptionMarker,
+  createWorkerWorkspaceApproval,
+} from '../../../contexts/workspace/infrastructure'
 import { resolve } from 'node:path'
 import { registerWorktreeIpcHandlers } from '../../../contexts/worktree/presentation/main-ipc/register'
 import { registerIntegrationIpcHandlers } from '../../../contexts/integration/presentation/main-ipc/register'
@@ -25,6 +31,7 @@ import { registerDiagnosticsIpcHandlers } from './registerDiagnosticsIpcHandlers
 import { createIssueReportService } from '../../../contexts/issueReport/infrastructure/main/IssueReportService'
 import { readHomeWorkerConfig } from '../../../contexts/settings/infrastructure/homeWorker/homeWorkerConfig'
 import { registerIssueReportIpcHandlers } from '../../../contexts/issueReport/presentation/main-ipc/register'
+import { createMainRuntimeDiagnosticsLogger } from '../runtimeDiagnostics'
 import { registerSystemIpcHandlers } from '../../../contexts/system/presentation/main-ipc/register'
 import {
   invokeControlSurface,
@@ -34,6 +41,7 @@ import {
 import { createRemotePersistenceStore } from '../controlSurface/remote/remotePersistenceStore'
 import { createRemotePtyRuntime } from '../controlSurface/remote/remotePtyRuntime'
 import { registerWorkerSyncBridge } from '../controlSurface/remote/workerSyncBridge'
+import { createSpaceLocalityResolver } from './spaceLocality'
 import { registerLocalWorkerIpcHandlers } from './registerLocalWorkerIpcHandlers'
 import { registerWorkerClientIpcHandlers } from './registerWorkerClientIpcHandlers'
 import { registerCliIpcHandlers } from './registerCliIpcHandlers'
@@ -42,6 +50,7 @@ import { registerWebsiteWindowIpcHandlers } from './registerWebsiteWindowIpcHand
 import { registerControlSurfaceIpcHandlers } from './registerControlSurfaceIpcHandlers'
 import { readRuntimeAppVersion } from '../controlSurface/runtimeAppVersion'
 import { createPersistedWorkspaceApprovalGate } from '../../../contexts/workspace/infrastructure/approval/PersistedWorkspaceApproval'
+import { createStateRootApprover } from '../../../platform/persistence/sqlite/stateRootApproval'
 import type { BrowserProfileStore } from '../../../contexts/browser/infrastructure/main/BrowserProfileStore'
 import { createBrowserProfileStore } from '../../../contexts/browser/infrastructure/main/BrowserProfileStore'
 import { registerBrowserProfileIpcHandlers } from '../../../contexts/browser/presentation/main-ipc/register'
@@ -55,6 +64,8 @@ export function registerIpcHandlers(deps?: {
   approvedWorkspaces?: ReturnType<typeof createApprovedWorkspaceStore>
   workerEndpoint?: ControlSurfaceRemoteEndpoint
   workerEndpointResolver?: ControlSurfaceRemoteEndpointResolver
+  /** True when the Home Worker runs on this computer (its `local` endpoint is this machine). */
+  workerIsLocal?: boolean
 }): IpcRegistrationDisposable {
   const approvedWorkspaces = deps?.approvedWorkspaces ?? createApprovedWorkspaceStore()
   const appUpdateService = createAppUpdateService()
@@ -151,25 +162,18 @@ export function registerIpcHandlers(deps?: {
   }
 
   const workspaceApprovedWorkspaces = workerEndpointResolver
-    ? {
-        ...approvedWorkspaces,
-        registerRoot: async (rootPath: string): Promise<void> => {
-          await approvedWorkspaces.registerRoot(rootPath)
-          try {
-            const endpoint = await workerEndpointResolver()
-            if (endpoint) {
-              await invokeControlSurface(endpoint, {
-                kind: 'command',
-                id: 'workspace.approveRoot',
-                payload: { path: rootPath },
-              })
-            }
-          } catch {
-            // Worker may not be ready yet — the local store persists to the
-            // shared JSON file, so the worker picks it up on next cold load.
-          }
-        },
-      }
+    ? createWorkerWorkspaceApproval(approvedWorkspaces, async rootPath => {
+        const endpoint = await workerEndpointResolver()
+        if (!endpoint) {
+          return false
+        }
+        const response = await invokeControlSurface(endpoint, {
+          kind: 'command',
+          id: 'workspace.approveRoot',
+          payload: { path: rootPath },
+        })
+        return response.result?.ok === true
+      })
     : approvedWorkspaces
 
   const startupApprovalRoots =
@@ -183,6 +187,15 @@ export function registerIpcHandlers(deps?: {
       const store = await getPersistenceStore()
       return await store.readAppState()
     },
+    // Persisted state is data and never approves a root; only the one-time adoption of roots
+    // stored before that rule does (#889). Main sees the approvals file unless the Worker is remote.
+    adoption: createApprovedRootsAdoptionMarker({
+      markerPath: resolve(app.getPath('userData'), 'approved-roots-adoption.json'),
+      storePath:
+        workerEndpointResolver && deps?.workerIsLocal !== true
+          ? null
+          : resolve(app.getPath('userData'), 'approved-workspaces.json'),
+    }),
     extraRoots: startupApprovalRoots,
     onError: error => {
       const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
@@ -201,9 +214,27 @@ export function registerIpcHandlers(deps?: {
     registerClipboardIpcHandlers(),
     registerAppUpdateIpcHandlers(appUpdateService),
     registerReleaseNotesIpcHandlers(releaseNotesService),
-    registerWorkspaceIpcHandlers(guardedApprovedWorkspaces),
-    registerFilesystemIpcHandlers(guardedApprovedWorkspaces, approvedWorkspaces),
-    registerPersistenceIpcHandlers(getPersistenceStore),
+    registerWorkspaceIpcHandlers(guardedApprovedWorkspaces, undefined, {
+      isSpaceLocal: createSpaceLocalityResolver({
+        workerIsLocal: deps?.workerIsLocal === true,
+        workerEndpointResolver: workerEndpointResolver ?? null,
+      }),
+    }),
+    registerFilesystemIpcHandlers(
+      guardedApprovedWorkspaces,
+      workspaceApprovedWorkspaces,
+      async () => {
+        const state = normalizePersistedAppState(await (await getPersistenceStore()).readAppState())
+        return normalizeAgentSettings(state?.settings).language
+      },
+    ),
+    registerPersistenceIpcHandlers(getPersistenceStore, {
+      // With a Worker the write goes to its sync handler, which approves in the Worker's store,
+      // the one owner; Main's own store only reads that file. Standalone, Main is the owner.
+      approveStateRoots: workerEndpointResolver
+        ? async () => undefined
+        : createStateRootApprover(guardedApprovedWorkspaces),
+    }),
     registerWorktreeIpcHandlers(guardedApprovedWorkspaces),
     registerIntegrationIpcHandlers(guardedApprovedWorkspaces),
     registerWindowChromeIpcHandlers(),
@@ -236,7 +267,14 @@ export function registerIpcHandlers(deps?: {
           readRuntimeAppVersion(),
         ),
     registerTaskIpcHandlers(guardedApprovedWorkspaces),
-    registerSystemIpcHandlers(),
+    registerSystemIpcHandlers({
+      reportNotificationFailure: error =>
+        createMainRuntimeDiagnosticsLogger('main-app').error(
+          'system-notification-failed',
+          'The operating system refused a system notification (macOS shows none for an unsigned app)',
+          { error },
+        ),
+    }),
     registerBrowserProfileIpcHandlers(getBrowserProfileStore),
     registerWebsiteWindowIpcHandlers(getBrowserProfileStore),
   ]

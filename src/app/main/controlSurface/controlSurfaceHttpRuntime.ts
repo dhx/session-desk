@@ -1,10 +1,12 @@
 import { createManagedClaudeClearRuntime } from './managedClaudeClearRuntime'
+import { createTerminalGeometryRecorder } from './terminalGeometryRecorder'
+import { createAgentExitRecorder } from './agentExitRecorder'
+import { toNodeControlStateStore } from './handlers/nodeControlStateStore'
 import { createAgentSpawnRuntime } from './agentSpawnRuntime'
 import { createCanvasSpawnRunner } from './createCanvasSpawnRunner'
 import { createManagedClaudeDeliveryRuntime } from './managedClaudeDeliveryRuntime'
-import { createWorkerAgentTurnArchiveRuntime } from './agentTurnArchiveRuntime'
+import { createWorkerAgentRuntime } from './createWorkerAgentRuntime'
 import { withAgentRunBindings } from './agentRunStatePersistence'
-import { createWorkerAgentRunState } from './ptyStream/ptyStreamAgentRunState'
 import { createSessionGrantPtyRuntime } from './sessionGrantPtyRuntime'
 import { resolveWorkerCliScriptPath } from '../../../shared/runtime/opencoveRuntimePaths'
 import { PluginDistributionService } from '@contexts/plugins/application/PluginDistributionService'
@@ -32,6 +34,7 @@ import { createSessionGrantWorkspaceScope } from './sessionGrantWorkspaceScope'
 import { registerControlSurfaceHandlers } from './registerControlSurfaceHandlers'
 import { createManagedSshEndpointRuntime } from './topology/managedSshEndpointRuntime'
 import { createEndpointHealthService } from './topology/endpointHealthService'
+import type { NormalizedPersistedAppState } from '../../../platform/persistence/sqlite/normalize'
 import { createControlSurfaceTerminalRecoveryRuntime } from './terminalRecovery/controlSurfaceTerminalRecoveryRuntime'
 import { TerminalRuntimeAvailability } from '../../../contexts/terminal/application/TerminalRuntimeAvailability'
 import { initializeTerminalRuntimeAvailability } from './terminalRecovery/terminalRuntimeStartup'
@@ -49,38 +52,17 @@ import { createControlSurfaceHttpListener } from './controlSurfaceHttpListener'
 import { ControlSurfaceAcceptedRequestOwner } from './controlSurfaceAcceptedRequestOwner'
 import { ManagedRuntimeMaintenance } from '../../../contexts/topology/application/ManagedRuntimeMaintenance'
 import { registerManagedRuntimeHandlers } from './handlers/managedRuntimeHandlers'
+import { registerWorkerShutdownHandlers } from './handlers/workerShutdownHandlers'
 import { PluginViewLifecycle } from './pluginViewLifecycle'
 const PTY_STREAM_DEFAULT_REPLAY_WINDOW_MAX_BYTES = 400_000
 export function createControlSurfaceHttpRuntime(
   options: RegisterControlSurfaceHttpServerOptions,
 ): ControlSurfaceHttpRuntime {
   const instanceId = randomUUID()
-  const turnArchive = createWorkerAgentTurnArchiveRuntime({
-    enabled: options.enableAgentTurnArchive === true,
-    userDataPath: options.userDataPath,
-    getPersistenceStore: () => persistence.getPersistenceStore(),
-    onNodesRemoved: ids => agentRuns.registry.revokeNodes(ids, false),
-  })
-  const agentRuns = createWorkerAgentRunState(
-    instanceId,
-    Date.now,
-    options.enableAgentTurnArchive
-      ? {
-          archive: turnArchive.port,
-          membership: turnArchive.membership,
-          isRemote: turnArchive.isRemote,
-        }
-      : {},
+  const { turnArchive, agentRuns } = createWorkerAgentRuntime(instanceId, options, () =>
+    persistence.getPersistenceStore(),
   )
-  agentRuns.registry.subscribe(
-    { epoch: instanceId, afterSeq: 0 },
-    { types: ['agent.state_changed'] },
-    event => {
-      if (event.type !== 'resync_required') {
-        options.desktopPtyStateSink?.(agentRuns.project(event.snapshot))
-      }
-    },
-  )
+  agentRuns.subscribeProjections(projection => options.desktopPtyStateSink?.(projection))
   const appVersion = normalizeControlSurfaceAppVersion(options.appVersion)
   const pluginFiles = new LocalPluginFiles(options.userDataPath, process.platform, appVersion)
   const plugins = new PluginInstallationManager({
@@ -194,7 +176,18 @@ export function createControlSurfaceHttpRuntime(
     agentStateSources: terminalAgents.stateSources,
     agentMetadataSources: terminalAgents.metadataSources,
   })
+  // Declared before the stream service so its hub can report committed geometry; it reads the
+  // store lazily, after `getPersistenceStore` below is initialized.
+  const geometryRecorder = createTerminalGeometryRecorder({
+    ...options.terminalGeometryTiming,
+    getStore: async () => toNodeControlStateStore(await getPersistenceStore()),
+    now: ctx.now,
+    log: line => {
+      process.stderr.write(line)
+    },
+  })
   const ptyStreamService = createPtyStreamService({
+    onGeometryCommitted: event => geometryRecorder.observe(event),
     agentRuns,
     sessionGrants: sessionAccess.grants,
     token,
@@ -213,9 +206,31 @@ export function createControlSurfaceHttpRuntime(
     createPersistenceStore: options.createPersistenceStore,
   })
   const agentClients = new Set<ServerResponse>()
+  // The Worker that observed a PTY exit is the single writer of an agent's exit fields.
+  const exitRecorder = createAgentExitRecorder({
+    getStore: async () => toNodeControlStateStore(await getPersistenceStore()),
+    now: ctx.now,
+    log: line => {
+      process.stderr.write(line)
+    },
+  })
+  const disposeExitRecording = ptyRuntime.onExit(event => {
+    exitRecorder.observe(event)
+    geometryRecorder.onExit(event.sessionId)
+  })
+  // The recovery runtime is built after the store it observes. Until then, only the latest
+  // committed state is kept, and it is replayed once the runtime exists.
+  let observeCommittedState: (state: NormalizedPersistedAppState) => void = state => {
+    earlyCommittedState = state
+  }
+  let earlyCommittedState: NormalizedPersistedAppState | null = null
   const { syncClients, syncEventBuffer, commitPublisher, managedClaude, getPersistenceStore } =
     createManagedClaudeDeliveryRuntime({
-      getStore: withAgentRunBindings(turnArchive.getPersistenceStore, agentRuns),
+      getStore: withAgentRunBindings(turnArchive.getPersistenceStore, agentRuns, state => {
+        exitRecorder.reconcile(state)
+        geometryRecorder.reconcile(state)
+        observeCommittedState(state)
+      }),
       killExactRuntime: async id => {
         ptyRuntime.kill(id)
       },
@@ -262,6 +277,10 @@ export function createControlSurfaceHttpRuntime(
     ptyRuntime,
     ptyStreamService,
   })
+  observeCommittedState = terminalRecovery.observeCommittedState
+  if (earlyCommittedState) {
+    observeCommittedState(earlyCommittedState)
+  }
   const publishSyncEventToLiveClients = (payload: SyncEventPayload): number =>
     publishLiveSyncEvent({
       syncClients,
@@ -290,6 +309,7 @@ export function createControlSurfaceHttpRuntime(
     enter: id =>
       maintenance &&
       !id.startsWith('worker.maintenance.') &&
+      id !== 'worker.shutdown' &&
       id !== 'system.capabilities' &&
       id !== 'system.ping'
         ? maintenance.enter()
@@ -300,6 +320,11 @@ export function createControlSurfaceHttpRuntime(
       maintenance,
       instanceId,
       requestShutdown: options.requestManagedShutdown,
+    })
+  }
+  if (options.requestWorkerShutdown) {
+    registerWorkerShutdownHandlers(controlSurface, {
+      requestShutdown: options.requestWorkerShutdown,
     })
   }
   registerPluginDistributionHandlers(controlSurface, pluginDistribution)
@@ -324,7 +349,9 @@ export function createControlSurfaceHttpRuntime(
     closeWebsiteNode: options.closeWebsiteNode,
     endpointHealth,
     appVersion,
-    onStatePersisted: terminalRecovery.onStatePersisted,
+    // The commit hook has already scheduled the reconciliation; the save returns after it settled.
+    onStatePersisted: () => terminalRecovery.settled(),
+    hasTerminalScrollbackCheckpoint: terminalRecovery.isAvailable,
     restoreTerminalSession: terminalRecovery.restoreTerminalSession,
     terminalSpawnAdmission: terminalRuntimeAvailability,
     terminalRecoverySpawnAdmission: terminalRuntimeAvailability,
@@ -345,6 +372,8 @@ export function createControlSurfaceHttpRuntime(
       return
     }
     closed = true
+    // Shutdown kills every PTY; those deaths are not agent outcomes (R8).
+    exitRecorder.close()
     clientLifetime.abort()
     const deadlineAt = performance.now() + 5000
     managedDrain = managedClaude
@@ -398,7 +427,7 @@ export function createControlSurfaceHttpRuntime(
     isRuntimeClosed: () => closed,
     ...sessionDesk,
   })
-  const runtime: ControlSurfaceHttpRuntime = {
+  return {
     token,
     appVersion,
     agentTurnArchive: turnArchive.port,
@@ -490,6 +519,11 @@ export function createControlSurfaceHttpRuntime(
         } catch {
           // ignore
         }
+        disposeExitRecording()
+        await exitRecorder.drain()
+        // No PTY commits geometry any more and the store is still open: land the last resizes.
+        await geometryRecorder.flush().catch(() => undefined)
+        geometryRecorder.close()
         try {
           await managedSshOperations.dispose()
           await managedSshRuntime.dispose()
@@ -508,5 +542,4 @@ export function createControlSurfaceHttpRuntime(
       return await disposePromise
     },
   }
-  return runtime
 }

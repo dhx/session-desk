@@ -57,6 +57,7 @@ export function useSpaceExplorerOverlayModel({
   onNavigate,
   viewMode = 'list',
   mountId,
+  remoteMount = false,
   spaceId,
   explorerClipboard,
   setExplorerClipboard,
@@ -73,6 +74,7 @@ export function useSpaceExplorerOverlayModel({
   onNavigate?: (uri: string) => void
   viewMode?: 'icons' | 'list'
   mountId: string | null
+  remoteMount?: boolean | null
   spaceId: string
   explorerClipboard: SpaceExplorerClipboardItem | null
   setExplorerClipboard: (next: SpaceExplorerClipboardItem | null) => void
@@ -83,7 +85,13 @@ export function useSpaceExplorerOverlayModel({
   onShowMessage?: ShowWorkspaceCanvasMessage
 }) {
   const { t } = useTranslation()
-  const [expandedDirectoryUris, setExpandedDirectoryUris] = useDirectoryExpansion({
+  const {
+    expanded: expandedDirectoryUris,
+    toggleDirectory,
+    collapseDirectory,
+    expandDirectory,
+    collapseAll: collapseAllDirectories,
+  } = useDirectoryExpansion({
     rootUri,
     expandedUris,
     onExpandedUrisChange,
@@ -96,6 +104,7 @@ export function useSpaceExplorerOverlayModel({
   const { directoryListings, refresh } = useDirectoryListings({
     rootUri,
     mountId,
+    remoteMount,
     expandedDirectoryUris,
   })
 
@@ -170,7 +179,7 @@ export function useSpaceExplorerOverlayModel({
             depth: depth + 1,
             parentDirectoryUri: entry.uri,
             stateKind: 'error',
-            message: childListing.error,
+            message: childListing.error.message,
           })
           continue
         }
@@ -274,7 +283,9 @@ export function useSpaceExplorerOverlayModel({
     entriesByUri,
     entryRows,
     expandedDirectoryUris,
-    setExpandedDirectoryUris,
+    toggleDirectory,
+    collapseDirectory,
+    expandDirectory,
     selectedEntryUri,
     selectEntry,
   })
@@ -295,9 +306,9 @@ export function useSpaceExplorerOverlayModel({
     selectEntry,
     refresh,
     ensureEntryMutable: actions.ensureEntryMutable,
-    setExpandedDirectoryUris,
+    expandDirectory,
     draggedEntryUri: actions.draggedEntryUri,
-    setDropTargetDirectoryUri: actions.setDropTargetDirectoryUri,
+    setDropTarget: actions.setDropTarget,
   })
 
   const dismissTransientUi = React.useCallback(() => {
@@ -320,7 +331,7 @@ export function useSpaceExplorerOverlayModel({
       didClose = true
     }
     if (actions.dropTargetDirectoryUri) {
-      actions.setDropTargetDirectoryUri(null)
+      actions.setDropTarget(null)
       didClose = true
     }
     if (filterQuery.trim().length > 0) {
@@ -356,13 +367,15 @@ export function useSpaceExplorerOverlayModel({
     refresh,
     collapseAll: () => {
       onDismissQuickPreview()
-      setExpandedDirectoryUris(new Set())
+      collapseAllDirectories()
       actions.closeContextMenu()
     },
     filter: {
       query: filterQuery,
       isActive: isFilterActive,
-      setQuery: setFilterQuery,
+      setQuery: (value: string) => {
+        setFilterQuery(value)
+      },
       clear: () => {
         setFilterQuery('')
       },
@@ -397,7 +410,7 @@ export function useSpaceExplorerOverlayModel({
     pasteIntoSelectionTarget: mutations.pasteIntoSelectionTarget,
     handleEntryDragStart: actions.handleEntryDragStart,
     handleEntryDragEnd: actions.handleEntryDragEnd,
-    handleDropTargetChange: actions.setDropTargetDirectoryUri,
+    handleDropTargetChange: actions.setDropTarget,
     requestDropMove: mutations.requestDropMove,
     confirmDelete: mutations.confirmDelete,
     cancelDelete: mutations.cancelDelete,
