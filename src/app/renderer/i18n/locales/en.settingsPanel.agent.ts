@@ -46,7 +46,7 @@ export const enSettingsPanelAgent = {
   fullAccessHelp:
     'Let agents leave their sandbox and act without asking for approval. Off by default. The server can block it with OPENCOVE_AGENT_FULL_ACCESS=deny.',
   fullAccessOffHelp:
-    'Off: agents stay in their sandbox and ask before running commands or changing files.',
+    'Off: agents stay in their sandbox and ask before running commands or changing files. Claude Code runs in its auto mode, where a classifier checks each action instead of asking you.',
   fullAccessOnHelp:
     'On: agents run commands and change files without asking. Turn this on only for projects you trust.',
 } as const

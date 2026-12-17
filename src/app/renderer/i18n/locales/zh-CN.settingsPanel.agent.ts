@@ -44,6 +44,7 @@ export const zhCNSettingsPanelAgent = {
   fullAccessLabel: '完全访问模式',
   fullAccessHelp:
     '让 Agent 不受沙箱限制，不经同意直接行动。默认关闭。服务器可通过 OPENCOVE_AGENT_FULL_ACCESS=deny 禁止此功能。',
-  fullAccessOffHelp: '已关闭：Agent 在沙箱里工作，运行命令或修改文件前会先征求你的同意。',
+  fullAccessOffHelp:
+    '已关闭：Agent 在沙箱里工作，运行命令或修改文件前会先征求你的同意。Claude Code 以自动模式运行：由分类器检查每个操作，而不是询问你。',
   fullAccessOnHelp: '已开启：Agent 直接运行命令、修改文件，不再征求同意。只在你信任的项目里开启。',
 } as const

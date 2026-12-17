@@ -46,7 +46,7 @@ export const deSettingsPanelAgent = {
   fullAccessHelp:
     'Agents dürfen ihre Sandbox verlassen und ohne Rückfrage handeln. Standardmäßig aus. Der Server kann das mit OPENCOVE_AGENT_FULL_ACCESS=deny sperren.',
   fullAccessOffHelp:
-    'Aus: Agents bleiben in ihrer Sandbox und fragen, bevor sie Befehle ausführen oder Dateien ändern.',
+    'Aus: Agents bleiben in ihrer Sandbox und fragen, bevor sie Befehle ausführen oder Dateien ändern. Claude Code läuft im Auto-Modus: Ein Klassifikator prüft jede Aktion, statt dich zu fragen.',
   fullAccessOnHelp:
     'Ein: Agents führen Befehle aus und ändern Dateien ohne Rückfrage. Nur für Projekte einschalten, denen du vertraust.',
 } as const
