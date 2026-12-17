@@ -19,7 +19,7 @@ it('has unique, complete metadata and strictly exportable wire schemas', () => {
   expect(new Set(CONTROL_SURFACE_OPERATIONS.map(op => op.id)).size).toBe(
     CONTROL_SURFACE_OPERATIONS.length,
   )
-  expect(CONTROL_SURFACE_OPERATIONS.filter(op => op.contract === 'schema')).toHaveLength(161) // 158 upstream + filesystem.browseDirectory + the two tiling layout operations
+  expect(CONTROL_SURFACE_OPERATIONS.filter(op => op.contract === 'schema')).toHaveLength(183) // 178 upstream + filesystem.browseDirectory, the two tiling layout operations, space.createEmpty and space.setAttributes
   expect(getControlSurfaceOperation('node.resolveCallerSelector')).toMatchObject({
     kind: 'query',
     contract: 'schema',

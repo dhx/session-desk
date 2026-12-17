@@ -29,6 +29,12 @@ const NODE_KEYS = new Set([
   'expectedCallerNodeId',
 ])
 const SESSION_KEYS = new Set(['sessionId'])
+/** Fields that hold a list of IDs, and the single field each ID is checked as. */
+const ID_LIST_KEYS: Readonly<Record<string, string>> = {
+  nodeIds: 'nodeId',
+  initialNodeIds: 'nodeId',
+  expectedSpaceIds: 'spaceId',
+}
 const MOUNT_KEYS = new Set(['mountId'])
 
 /** Every input field that names a workspace-owned target (checked by a contract test). */
@@ -126,6 +132,13 @@ function collectTargets(value: unknown, out: { key: string; id: string }[], dept
   for (const [key, item] of Object.entries(value)) {
     if (typeof item === 'string' && item) {
       out.push({ key, id: item })
+    } else if (Array.isArray(item) && Object.hasOwn(ID_LIST_KEYS, key)) {
+      // Several targets at once (`nodeIds`): each is checked as the single field would be.
+      for (const id of item) {
+        if (typeof id === 'string' && id) {
+          out.push({ key: ID_LIST_KEYS[key], id })
+        }
+      }
     } else {
       collectTargets(item, out, depth + 1)
     }

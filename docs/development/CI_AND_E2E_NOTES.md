@@ -16,6 +16,19 @@ Ubuntu 五个分片、macOS 三个分片，数量只在 `scripts/lib/e2e-shards.
 
 本地查看计划：`node scripts/plan-e2e-shards.mjs --os ubuntu`（也支持 `macos`，按各自的分片数；加 `--shard 1 --run` 执行该分片）。`--shards <n>` 仅作本地查看其他分法的覆盖，`--check` 不接受它。原有 `pnpm test:e2e --shard=1/3` 和 pre-commit 选组保持不变。
 
+## Ubuntu 分片的两个 worker
+
+2026-12-02 与 2026-12-09 各做三次手动 run（五个 Ubuntu 分片 × 2 worker，其余 job 不跑），六次全部通过、无重试。12-09 的三次与同日两个 1 worker 的 pull request run 相比：
+
+| | 1 worker（48283046645、48284926607） | 2 worker（48281151936、48283600857、48285846157） |
+| --- | --- | --- |
+| 最慢分片的 E2E 步骤 | 13.4、13.5 分钟 | 11.0、8.6、7.9 分钟 |
+| 五个分片 E2E 步骤之和 | 53.6、55.0 分钟 | 42.5、39.3、38.3 分钟 |
+
+吞吐约为 1.4 倍而不是 2 倍：runner 只有 4 个 vCPU，两个 Electron 同时运行时单个用例变慢。同一份代码的 duration 报告里，Ubuntu 串行合计从 54.0 分钟升到 74.3 分钟，而各分片 wall 时间之和从 54.3 降到 37.5 分钟。所以 `e2e-duration-summary` 的 Ubuntu 增长行在耗时基线用 2 worker 的 run 刷新之前约为 +27%，这是 worker 数的偏移，不是用例变慢；分片规划只看各文件耗时的相对大小，不受影响。
+
+只改这一个步骤：Xvfb 每 worker 一个 display 只在 Linux 可用；macOS runner 只有 3 个 vCPU，窗口焦点和 Dock 为整机共享；重复变更 spec 的步骤只跑少数文件，并行几乎省不下时间。用例在同一台机器上与另一个 app 同时运行，所以不能监听固定端口或写固定路径（`plugins.*.spec.ts` 的截图原先写到 `/tmp` 下的固定目录，已改为 `testInfo.outputPath()`）。
+
 ## 为什么提交共变索引
 
 - **为什么提交索引**：它让 50 个提交的浅克隆、1 个提交的 CI 检出和完整本地克隆得到同样的答案，PR 检查与 Agent 本地看到的一致。索引是生成物，不要手改（`AGENTS.md` 规则 3）：`pnpm impact:index` 需要完整历史（浅克隆会拒绝并提示 `git fetch --unshallow`），`pnpm impact:index --check` 从记录的 `throughCommit` 重建并逐字节比较，PR 修改索引时 CI 会运行它。维护者约每月运行一次 `pnpm impact:index` 并作为单独提交；超过 45 天输出会给出过期警告。
@@ -26,7 +39,7 @@ Ubuntu 五个分片、macOS 三个分片，数量只在 `scripts/lib/e2e-shards.
 
 ## E2E 重试例外原文
 
--   `pnpm pre-commit` 与 CI 的 required Electron/Web continuity gates 固定使用 `OPENCOVE_E2E_RETRIES=0` 且关闭 crash fallback（例外只有两处，各重试一次：合并后 `main` 与手动 run 上的 `ci-macos` 分片，以及各 run 上的 Windows E2E 步骤，因其在重载处的渲染进程崩溃与被测改动无关，约五次 run 出现一次（#698）；pull request 上该步骤只接受因这一崩溃而重试通过的用例，其他重试通过的用例仍使 job 失败，见“合并后”一行）；本地诊断命令可以显式覆盖，但 retry/fallback 结果不能作为合并证据。
+-   `pnpm pre-commit` 与 CI 的 required Electron/Web continuity gates 固定使用 `OPENCOVE_E2E_RETRIES=0` 且关闭 crash fallback。例外只有两处，都只在合并后 `main` 与手动 run 上各重试一次：`ci-macos` 分片（macOS 的完整 E2E 只在合并后运行，见 #696）与 Windows E2E 步骤；pull request 上一律不重试。重试通过的用例由 `scripts/check-e2e-retried-tests.mjs` 报告为警告注解，不使 job 变红。本地诊断命令可以显式覆盖，但 retry/fallback 结果不能作为合并证据。
 
 ## 平台专属 Vitest 步骤
 
@@ -34,6 +47,6 @@ Ubuntu 五个分片、macOS 三个分片，数量只在 `scripts/lib/e2e-shards.
 
 ## Windows E2E 重试的背景
 
-以下是“快速迭代与完整回归”表中“合并后”一行的原文（`DEVELOPMENT.md` 里该行保留规则，去掉了括注的背景）：
+2026-11 至 2026-12-09，Windows E2E 步骤在所有 run 上（包括 pull request）重试一次。原因是 Electron 41 上重载处的渲染进程崩溃（#698）：首个错误是 Playwright 在 `page.reload` 丢失页面（`Page crashed`），进程诊断记录渲染进程以访问冲突退出（exit code -1073741819），约五次 run 出现一次，与被测改动无关。pull request 上只接受首次失败正是该崩溃的用例，每个 run 至多两个（审计的 107 个 PR Windows job 中，有 10 个出现两次，没有三次）；其他靠重试通过的用例使 job 失败（`check-e2e-retried-tests.mjs --enforce`）。
 
-| 合并后 | `main` 上的 push run 运行完整 macOS E2E（`ci-macos` 三个分片），必须为绿。该 run 不会被后续 push 取消：一个在跑、最新的排队、更旧的排队项被丢弃，因此每个 run 覆盖上次以来的全部合并。红 run 由 `main-status` job 自动打开（或追加评论到）带 `ci-red` 标签的 issue，下一个绿 run 自动评论并关闭它；不要手动开关该 issue。合并者负责响应，issue 未关闭期间，下一次合并必须是修复或回滚。改动终端与 PTY 层、窗口生命周期、文件系统路径、原生菜单与快捷键、字体与渲染时，合并前先在分支上手动触发完整 run（Actions 中对 `CI` 使用 `workflow_dispatch`，选择该分支，不要选 `main`：在 `main` 上手动触发会与 push run 共用队列，可能顶替一个正在排队的 push run）。合并后的 macOS 分片失败时重试一次，重试通过的用例报告为 flaky，不使 `main` 变红；Windows E2E 步骤在所有 run 上重试一次（其在重载处的渲染进程崩溃与被测改动无关，约五次 run 出现一次，#698）：pull request 上，只有首次失败正是该崩溃的用例才允许靠重试通过（该次尝试的首个错误是 Playwright 在 `page.reload` 丢失页面，且进程诊断记录渲染进程以访问冲突退出），每个 run 至多两个；其他靠重试通过的用例、第三个这样的崩溃、失败的用例或与 Playwright 自身计数不符的报告都使 job 失败（`scripts/check-e2e-retried-tests.mjs --enforce`）；合并后与手动 run 上只报告、不判红。`ci-macos` 分片在 E2E 步骤之后用 `--report-only` 运行同一脚本，靠重试通过的用例成为“Test passed only on a retry”警告注解，该步骤不使 job 变红（#696）。定时 nightly 发布取 `main` 上最新一个 CI push run 为绿的提交构建，不是 `main` 的最新提交；没有绿 run 时跳过并给出原因。push 与手动 run 不运行 `macos-platform`：其 Worker CLI contracts、macOS 专属 Vitest 文件与 worker ownership 合约在计划 E2E 时间最短的 `ci-macos` 分片中运行（每个 run 三个 macOS job）。若一次尝试仅因 macOS runner 容量而不绿（job 没有 runner、没有步骤，约 15 分钟后被 GitHub 取消），`main-status` 不开也不关 `ci-red` issue（只在已开的 issue 上评论），`ci-capacity-rerun` workflow 对仍是最新的 run 自动重跑一次失败的 job（仅第 1 次尝试；有真实失败时从不自动重跑） |
+升级到 Electron 45（#864，`ea6430f7`）后，该崩溃不再出现：升级 PR 的 27 次尝试为 0 次（Electron 41 上 23 次尝试中有 8 次），之后 7 天的 147 个 CI run（68 个 PR、39 个 push、40 个手动）也是 0 次。因此取消了 pull request 上的例外，同时删除了崩溃识别逻辑：Windows E2E 步骤与 macOS 分片一样，只在合并后与手动 run 上重试一次并报告。

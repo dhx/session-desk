@@ -487,6 +487,12 @@ export const webTargetSkips: WebTargetSkip[] = [
     reason:
       'Since #818 the test tells a shell from an agent by the plate colour; the classic look gives both kinds the same neutral plate (themes/dhx-classic.css)',
   },
+  // Upstream #936 to #954
+  {
+    file: 'workspace-canvas.website-window.cli.spec.ts',
+    category: 'electron-only',
+    reason: WEBSITE_WINDOW,
+  },
   // Web UI bugs
   {
     file: 'workspace-canvas.terminal-paste.linux.spec.ts',

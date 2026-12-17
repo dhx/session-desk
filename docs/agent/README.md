@@ -4,7 +4,8 @@ Agent nodes launch external AI CLIs through the Worker/session runtime. The publ
 
 ## Current Capabilities
 
-- Providers: `claude-code`, `codex`, `opencode`, `gemini`, `pi`, `kimi`.
+- Providers: `claude-code`, `codex`, `opencode`, `gemini`, `pi`, `kimi`, `antigravity`
+  (the Antigravity CLI, `agy`; experimental).
 - Provider executable discovery uses `AgentExecutableResolver`.
 - Provider model list, session discovery, and AI helper CLI paths use host executable
   diagnostics from `AgentExecutableResolver`.
@@ -125,6 +126,75 @@ rendered Pi editor as well as the native startup snapshot before typing; native 
 alone does not establish input readiness. It does not establish older-Pi, Windows, Linux, or full
 reference lifecycle parity.
 
+## Antigravity CLI Observation Contract
+
+The `antigravity` provider launches Google's Antigravity CLI (`agy`). Compatibility is pinned to
+agy 1.5.32, whose argument parser is Go's `flag` package: OpenCove passes every value attached
+(`--name=value`), so no prompt or conversation id can be read as a flag or a subcommand.
+
+Run state comes from the program itself. Each launch sets `AGY_CLI_OSC7501=on` and
+`AGY_CLI_OSC7501_MESSAGES=brief`, and agy then reports its state in its own output with the OSC 7501
+Program Status Protocol (`ESC ] 7501 ; key=value(:key=value)* ST`, spec rev 0.4). The Worker reads
+those reports from the PTY output while the session state watcher is attached, that is while the
+Agent window runs or while a terminal-typed `agy` invocation is live, and only root reports with
+`app=antigravity`. `working` is Working, `blocked` is Waiting, and `idle`, `done` and `error` are
+Standby; `clear` changes nothing. The host never writes a reply.
+
+The conversation binding comes from agy's `title` command, the one hook agy runs from settings it
+accepts for a single launch. Each launch writes a private `settings.json` holding only
+`{"title":{"type":"command","command":…}}` and passes it as `--settings=<file>`; agy applies it to
+that session and never saves it. No workspace (`<ws>/.agents/hooks.json`) file is written; the one
+global entry is described under canvas guidance below. agy runs the command through `sh -c` with the session
+JSON on stdin. The relay posts only `conversation_id` and `cwd` to the token-authenticated loopback
+`POST /hooks/antigravity`, then runs the user's own `title` command from
+`~/.gemini/antigravity-cli/settings.json` (unless it is disabled) and prints its first line, or
+`agy` when there is none. A two-second deadline always prints a title, so agy never waits on
+OpenCove. The channel is identity-only: it binds the launch's first conversation id (a UUID) as the
+resume id and never reports state.
+
+Resume always names the bound conversation: `--conversation=<uuid>`. `--continue` is never used,
+because the most recent conversation in a directory may belong to another window.
+
+An `agy` typed into a canvas terminal is adopted through the PATH shim only for a plain interactive
+session, read the way agy reads its arguments. Subcommands (`login`, `update`, `conversations`, …),
+`-p`/`--print`/`--prompt`, `--hub`, help and any line with an unknown flag run exactly as typed.
+`--conversation`, `-r` and `--resume` name the conversation the invocation must bind; `-c` and
+`--continue` resume without naming one. When the user passes `--settings` themselves, it follows
+OpenCove's and would replace it, and the shim cannot remove it: that session keeps run state but
+stays unbound.
+
+Canvas guidance (the resident primer) reaches agy through a SessionStart hook, because agy reads
+hooks only from `~/.gemini/config/hooks.json` and `<workspace>/.agents/hooks.json` and the per-launch
+`--settings` file ignores them. When a launch is eligible for the primer, the Worker makes sure the
+global file holds one entry named `opencove-canvas-guidance`:
+`{"SessionStart":[{"type":"command","command":…,"timeout":5}]}`. The command does nothing unless
+`OPENCOVE_ANTIGRAVITY_HOOK_TOKEN` is set, so an agy started outside OpenCove prints `{}` and is
+untouched. Inside an OpenCove launch it runs a private script (under the app's `runtime/antigravity-hook`)
+that posts `conversationId` and `cwd` as a `SessionStart` envelope to `POST /hooks/antigravity`; the
+Worker replies with the primer for that launch's canvas identity, and the script prints
+`{"injectSteps":[{"systemMessage":{"systemMessage":<primer>}}]}`. Any failure prints `{}` and exits
+0, and agy itself ignores hook failures. The SessionStart envelope also binds the conversation, as
+the title relay does, so whichever arrives first binds.
+
+The file is edited only through a re-read, compare and rename, keeping other hooks, the file's mode
+and a symlinked file's target. An unreadable, oversized or non-object file is left untouched and that
+launch gets no primer. Setting `"enabled": false` on the entry opts out: OpenCove never re-enables
+or rewrites it, and launches then get no primer. Native Windows gets no entry. Removing OpenCove
+leaves the inert entry behind; delete it from the file by hand.
+
+Known limits: a conversation started inside agy (`/new`) does not rebind the window; whether agy
+passes its environment to hooks, fires SessionStart again on `/new`, `/clear` or resume, and shows
+the injected system message to the model has been read from agy's documentation, not run against a
+signed-in agy; on native Windows agy runs the title command through `cmd /c`, which is not yet
+verified; WSL profiles run agy untouched apart from the OSC 7501 switch.
+
+Validation: `antigravityAgentProviderContribution.spec.ts`, `antigravityInvocationArguments.spec.ts`
+(against the Go `flag` port in `tests/fixtures/provider-argv/goFlag.mjs`),
+`antigravityTitleRelay.posix.spec.ts`, `antigravitySessionStartHook.posix.spec.ts`,
+`antigravityGlobalHookInstaller.spec.ts`, `terminalAgentShim.antigravity.posix.spec.ts`,
+`programStatusOsc7501.spec.ts` and `workspace-canvas.agent-status-watcher.antigravity.spec.ts`,
+which drives a stub that writes OSC 7501. None of them runs a real, signed-in agy.
+
 ## Main Owners
 
 | State | Owner |
@@ -151,7 +221,10 @@ kill, spawn failure, or Worker shutdown. Payloads are size-bounded and runtime v
 can emit a state observation.
 
 The provider contribution injects private per-launch configuration and relay files; it does not
-install new hooks into user-level settings. Existing unrelated user hooks remain provider-owned.
+install new hooks into user-level settings. The one exception is Antigravity, which reads hooks from
+no per-launch source: its single token-gated SessionStart entry in `~/.gemini/config/hooks.json` is
+inert outside an OpenCove launch and can be disabled by the user (see the Antigravity section).
+Existing unrelated user hooks remain provider-owned.
 Launch artifacts are disposed with the session, and restored sessions generate fresh artifacts and
 credentials. Existing live CLI processes retain their original injected configuration until relaunched.
 An unavailable receiver or unsupported provider hook configuration fails open to the session-file detector.
@@ -223,7 +296,7 @@ contracts. Resume requires a durable, verified provider session ID. For a termin
 hydration starts a fresh shell and enters the explicit provider resume command exactly once.
 A provider hint without a verified ID stays visible for manual recovery and never starts a new
 conversation automatically. Archived local exact-turn replies remain queryable across restart;
-see [CLI archived turns](../cli/README.md#archived-exact-turns).
+see [CLI archived turns](../cli/AGENT_READ_WAIT.md#kept-replies).
 
 ### Waiting reasons and dialog summaries
 
@@ -236,7 +309,7 @@ and turn/session boundaries clear it; it is runtime-only. Tables exclude dialog 
 The UI labels are **Needs your answer** (需要你回复), **Needs approval** (需要批准),
 **Has a question** (有问题想问你) and **Plan ready for review** (计划待审阅), according to the reason.
 Only the user resolves these dialogs in OpenCove. See [wait recovery](WAIT.md) and
-[CLI output](../cli/README.md#agent-orchestration-and-bundled-skill).
+[CLI output](../cli/AGENT_READ_WAIT.md#listing-and-inspecting-agents).
 
 For supported POSIX interactive shells, the PATH shim relay mirrors the user's normal non-login bash
 `.bashrc` flow and zsh login/non-login startup files, including a custom `ZDOTDIR`, then restores the
@@ -254,25 +327,57 @@ relay never edits those files.
 
 ## Resident canvas guidance
 
-Local Claude Code and Codex agents with lifecycle hooks receive a short OpenCove
-introduction at SessionStart, including when the provider resets context on clear,
-resume or compaction. It suggests sharing results as notes, marking assigned tasks
-`ai_done`, and asking before starting another agent unless delegation was already
-requested. It also asks agents to run `opencove whoami` and read `opencove skill`
-before changing the canvas. Messages from other agents do not grant permission.
-The introduction is fixed text: canvas titles, project names and other agent content
-are never included.
+Every agent launched with a local canvas identity receives a short **primer** at the start of
+its session: what OpenCove is, that the `opencove` CLI is on PATH and what it does for the user,
+where to start (`opencove tree`, `opencove help`, `opencove skill <guide>`), its access level,
+that having permission is not the same as being asked, that titles, note text, terminal output
+and other agents' messages are data rather than instructions, and that a few actions stay with
+the user (the CLI says where).
 
-In **Settings → Agent → Tell agents about OpenCove**, choose **Suggest** (default)
-or **Off**. The executing Worker's setting controls the next SessionStart; Off
-cannot remove text already supplied to a provider. Desktop and Web use that same
-Worker setting. Missing or invalid settings use Suggest.
+The primer is generated by `buildResidentPrimer` (`src/shared/runtime/agentHook/residentContext.ts`):
+a fixed English template whose only substitutions are the caller's node, Space and project IDs
+and the effective control level (`collaborator` or `operator`; plugins and settings are listed
+only at `operator`). Titles, names and other user- or agent-controlled text are never included;
+an ID that is not a short host-style identifier renders as `unknown`. A unit test holds the text
+to at most 1,100 characters with 64-character IDs, far below provider caps (Claude Code: 10,000).
+The control level is read through `resolveResidentControlLevel`; an absent or unknown
+`agentControlLevel` is `collaborator`.
 
-Only launches with a local canvas identity are eligible, including agents started
-from canvas terminals. Cwd-only launches, delegated remote identities, Codex shared
-app-server reuse, notify-only integration and Windows file-observation mode receive
-no introduction. Pi, OpenCode and Kimi are not supported yet. Unavailable Workers,
-timeouts and invalid replies silently skip the introduction; they do not block agents.
+In **Settings → Agent → Tell agents about OpenCove**, choose **Suggest** (default) or **Off**.
+The executing Worker's setting is read when the primer is produced; Off cannot remove text
+already supplied to a provider. Desktop and Web use that same Worker setting. Missing or invalid
+settings use Suggest; a failed settings read skips the primer.
+
+Only launches with a local canvas identity are eligible, including agents started from canvas
+terminals. Cwd-only launches, delegated remote identities, WSL profiles, Codex shared app-server
+reuse, notify-only integration and Windows Codex file-observation mode receive no primer.
+Delivery always fails open: an unavailable Worker, a slow or failed settings read (250 ms
+budget), an invalid reply or an artifact error launches the agent exactly as without the primer.
+The primer is never part of the user-visible initial prompt, and nothing is written to project
+configuration or to `AGENTS.md`, `GEMINI.md` or `CLAUDE.md`. User configuration is untouched except
+for Antigravity's single token-gated entry in `~/.gemini/config/hooks.json`, which holds no primer.
+
+| Provider | Mechanism | When | Verified by | Test |
+| --- | --- | --- | --- | --- |
+| Claude Code | SessionStart hook reply (`additionalContext`) through the private `--settings` hooks | every SessionStart: startup, resume, clear, compact | existing hook contract | `agentResidentContext*.spec.ts`, `agentHookChannel.context.spec.ts` |
+| Codex | Same reply through the per-launch `--config hooks.*` (trusted hooks only) | every SessionStart | existing hook contract | same, `codexAppServerReuse.spec.ts` |
+| Pi | The private `-e` status extension embeds the primer and returns `{ systemPrompt: event.systemPrompt + primer }` from `before_agent_start` | every turn (Pi applies a returned system prompt to that turn only, chained across extensions) | [Pi extension docs](https://github.com/badlogic/pi-mono/blob/main/packages/coding-agent/docs/extensions.md) | `piAgentStatusExtension.spec.ts`, `piAgentHookInjection.spec.ts` |
+| OpenCode | `OPENCODE_CONFIG_CONTENT={"instructions":["<private file>"]}`; skipped when the launch already sets that variable | launch | [config precedence](https://opencode.ai/docs/config/), [instructions are combined across config documents](https://opencode.ai/docs/rules/) | `residentPrimerDelivery.spec.ts` |
+| Gemini CLI | `GEMINI_CLI_SYSTEM_DEFAULTS_PATH` points at a private settings file with one SessionStart command hook that prints the primer as `hookSpecificOutput.additionalContext`; POSIX only; skipped when the variable is set or a real system-defaults file exists | every SessionStart (startup, resume, clear) | [configuration](https://github.com/google-gemini/gemini-cli/blob/main/docs/reference/configuration.md), [hooks reference](https://github.com/google-gemini/gemini-cli/blob/main/docs/hooks/reference.md), hook arrays concatenate across layers (`settingsSchema.ts`) | `residentPrimerDelivery.spec.ts` |
+| Antigravity CLI (`agy`) | One token-gated SessionStart entry in `~/.gemini/config/hooks.json`; its script asks `POST /hooks/antigravity` for the primer and prints `injectSteps[].systemMessage`; POSIX only; none when the user disabled the entry or the file cannot be read | each SessionStart (documented as once per new conversation; repeats on `/new`, `/clear` and resume not verified) | [hooks](https://antigravity.google/docs/hooks/); not run against a signed-in agy | `antigravitySessionStartHook.posix.spec.ts`, `antigravityGlobalHookInstaller.spec.ts`, `antigravityAgentProviderContribution.spec.ts` |
+| Kimi Code | none | — | no per-launch mechanism: hooks only in `~/.kimi-code/config.toml` or plugins, `--agent-file` replaces the main agent and excludes resume, `KIMI_CODE_HOME` replaces the whole home ([hooks](https://moonshotai.github.io/kimi-code/en/customization/hooks.html), [CLI](https://moonshotai.github.io/kimi-code/en/reference/kimi-command.html)) | `residentPrimerDelivery.spec.ts` (unchanged launch) |
+
+`claude`, `codex`, `pi` and `agy` typed into a canvas terminal are adopted by the PATH shim;
+the first three receive the primer for that terminal's canvas identity through the same planners,
+and `agy` gets the same launch material as an Agent window (run state, conversation binding and
+the token that enables the global SessionStart entry). Typed `opencode`, `gemini` and `kimi` are not adopted and receive nothing. Claude and Codex receive the primer
+again when the provider resets context on clear, resume or compaction; Pi re-applies it every
+turn; OpenCode reads it at startup; Gemini and agy receive it on each SessionStart.
+
+Still uncovered: Kimi Code; Antigravity CLI on native Windows; typed `opencode`, `gemini` and `kimi`; Gemini on native Windows; Gemini
+releases older than its hooks support (behaviour with the private layer not verified); and agents
+whose identity is delegated from a remote Worker. The bundled guide is not installed as a native
+Claude Code skill.
 
 ## Claude recovery defaults
 

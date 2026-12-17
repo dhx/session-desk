@@ -27,6 +27,7 @@ import { createLazyPersistenceStore } from './http/lazyPersistenceStore'
 import { publishLiveSyncEvent } from './http/publishSyncEvent'
 import type { SyncEventPayload } from './http/syncSse'
 import { createPtyStreamService, PTY_STREAM_PROTOCOL_VERSION } from './ptyStream/ptyStreamService'
+import { observeTerminalAgentActivity } from './sessionAgentHosting'
 import { createMultiEndpointPtyRuntime } from './ptyStream/multiEndpointPtyRuntime'
 import type { RegisterControlSurfaceHttpServerOptions } from './controlSurfaceHttpServerOptions'
 import { createWorkerTopologyStore } from './topology/topologyStore'
@@ -48,6 +49,9 @@ import type {
   ControlSurfaceWebAccessPolicy,
 } from './controlSurfaceHttpRuntime.contract'
 import { createControlSurfaceHttpRequestHandler } from './controlSurfaceHttpRequestHandler'
+import { readGrantControl } from './http/sessionGrantControlLevel'
+import { agentsMayOpenWebSessions } from '../../../contexts/settings/domain'
+import { GrantActivityLog } from './http/grantActivityLog'
 import { createControlSurfaceHttpListener } from './controlSurfaceHttpListener'
 import { ControlSurfaceAcceptedRequestOwner } from './controlSurfaceAcceptedRequestOwner'
 import { ManagedRuntimeMaintenance } from '../../../contexts/topology/application/ManagedRuntimeMaintenance'
@@ -206,7 +210,7 @@ export function createControlSurfaceHttpRuntime(
     createPersistenceStore: options.createPersistenceStore,
   })
   const agentClients = new Set<ServerResponse>()
-  // The Worker that observed a PTY exit is the single writer of an agent's exit fields.
+  // The Worker that observed a PTY exit is the single writer of agent and terminal exit fields.
   const exitRecorder = createAgentExitRecorder({
     getStore: async () => toNodeControlStateStore(await getPersistenceStore()),
     now: ctx.now,
@@ -215,7 +219,9 @@ export function createControlSurfaceHttpRuntime(
     },
   })
   const disposeExitRecording = ptyRuntime.onExit(event => {
-    exitRecorder.observe(event)
+    // A stop requested on this Worker is part of the durable exit record (terminal `stopped`).
+    const stopped = ptyStreamService.hub.observeSessionProcess(event.sessionId)?.stopped === true
+    exitRecorder.observe({ ...event, ...(stopped ? { stopped: true } : {}) })
     geometryRecorder.onExit(event.sessionId)
   })
   // The recovery runtime is built after the store it observes. Until then, only the latest
@@ -224,12 +230,21 @@ export function createControlSurfaceHttpRuntime(
     earlyCommittedState = state
   }
   let earlyCommittedState: NormalizedPersistedAppState | null = null
+  /** The terminal streams of Web sessions an agent opened end with those sessions. */
+  const endAgentWebStreams = (ended: { previousGeneration: number } | null): void => {
+    if (ended) {
+      ptyStreamService.closeClients({ webSessionGeneration: ended.previousGeneration })
+    }
+  }
   const { syncClients, syncEventBuffer, commitPublisher, managedClaude, getPersistenceStore } =
     createManagedClaudeDeliveryRuntime({
       getStore: withAgentRunBindings(turnArchive.getPersistenceStore, agentRuns, state => {
         exitRecorder.reconcile(state)
         geometryRecorder.reconcile(state)
         observeCommittedState(state)
+        endAgentWebStreams(
+          webSessions.setAgentSessionsAllowed(agentsMayOpenWebSessions(state.settings)),
+        )
       }),
       killExactRuntime: async id => {
         ptyRuntime.kill(id)
@@ -329,7 +344,21 @@ export function createControlSurfaceHttpRuntime(
   }
   registerPluginDistributionHandlers(controlSurface, pluginDistribution)
   const sessionDesk = createSessionDeskRouteDeps(controlSurface, options)
+  const grantActivity = new GrantActivityLog(options.userDataPath, {
+    nodeTitles: async nodeIds => {
+      const wanted = new Set(nodeIds)
+      const state = await toNodeControlStateStore(await getPersistenceStore()).readAppState()
+      return new Map(
+        (state?.workspaces ?? []).flatMap(workspace =>
+          workspace.nodes
+            .filter(node => wanted.has(node.id) && node.title)
+            .map(node => [node.id, node.title] as const),
+        ),
+      )
+    },
+  })
   registerControlSurfaceHandlers(controlSurface, {
+    grantActivity,
     agentSpawnRuntime: spawnRuntime.port,
     context: ctx,
     plugins,
@@ -411,6 +440,18 @@ export function createControlSurfaceHttpRuntime(
   }
   const handleRequest = createControlSurfaceHttpRequestHandler({
     sessionGrants: sessionAccess.grants,
+    readGrantControl: grant =>
+      readGrantControl(grant, {
+        readAppState: async () => await (await persistence.getPersistenceStore()).readAppState(),
+        readAgentState: sessionId => agentRuns.registry.get({ sessionId })?.state ?? null,
+        readAgentActivity: sessionId =>
+          observeTerminalAgentActivity(ptyStreamService.hub, terminalAgents.activity, sessionId),
+        readLineageRoot: async nodeId => {
+          const lineage = (await persistence.getPersistenceStore()).nodeLineage
+          return lineage ? !(await lineage.readMany([nodeId])).has(nodeId) : false
+        },
+      }),
+    grantActivity,
     plugins,
     ctx,
     token,
@@ -482,7 +523,10 @@ export function createControlSurfaceHttpRuntime(
       ctx.capabilities.webShell = policy.enabled
     },
     getWebAccessPolicy: () => ({ ...webAccessPolicy }),
-    rotateWebSessionGeneration: () => webSessions.invalidateAll(),
+    rotateWebSessionGeneration: () => {
+      endAgentWebStreams(webSessions.endAgentSessions())
+      return webSessions.invalidateAll()
+    },
     closePtyStreamClients: filter => ptyStreamService.closeClients(filter),
     getPtyStreamInstanceId: () => ptyStreamService.instanceId,
     dispose: async () => {

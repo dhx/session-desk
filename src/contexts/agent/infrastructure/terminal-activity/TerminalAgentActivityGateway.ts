@@ -1,4 +1,5 @@
 import { pickTerminalAgentForwardedEnvironment } from './TerminalAgentTelemetryScripts'
+import type { ResidentContext } from '../../../../shared/runtime/agentHook/residentContext'
 import { randomBytes } from 'node:crypto'
 import { resolveTerminalAgentInvocationArguments } from './TerminalAgentInvocationArguments'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
@@ -34,7 +35,7 @@ interface TerminalCredential {
   sessionId: string | null
   terminal: TerminalAgentInvocationTerminal
   token: string
-  residentContext: 'canvas' | 'none'
+  residentContext: ResidentContext
 }
 
 export interface TerminalAgentGatewayReservation {
@@ -121,7 +122,7 @@ export class TerminalAgentActivityGateway {
   }
 
   public async reserveTerminal(input?: {
-    residentContext?: 'canvas' | 'none'
+    residentContext?: ResidentContext
   }): Promise<TerminalAgentGatewayReservation> {
     await this.start()
     this.assertNotDisposed()

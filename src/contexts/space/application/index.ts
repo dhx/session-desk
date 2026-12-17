@@ -4,3 +4,17 @@ export {
   updateSpaceAttributes,
 } from './createTopLevelSpace'
 export { resolveSpaceMountContext } from './resolveSpaceMountContext'
+export {
+  findNewSiblingSpaceOverlaps,
+  rectsOverlap,
+  type SpaceOverlapPair,
+} from './spaceSiblingOverlap'
+export { isRectInsideRect } from './spaceContainment'
+export type { RectLike } from './spaceContainment'
+export { createChildSpace, type CreateChildSpaceResult } from './createChildSpace'
+export { expandRectToContain, growSpaceAncestors } from './spaceGeometryGrowth'
+export { collectAncestorSpaces, collectSpaceSubtree } from './spaceTree'
+export { resolveSpaceWorkingDirectory } from './resolveSpaceWorkingDirectory'
+export { resolveSpaceWorktreeBindings, type SpaceWorktreeBinding } from './spaceWorktreeEligibility'
+export { resolveSpaceArchiveScope } from './spaceArchiveScope'
+export { computeSpaceDirectoryUpdate } from './updateSpaceDirectory'

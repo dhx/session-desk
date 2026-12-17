@@ -1,7 +1,8 @@
 import { createWorkerParentShutdown } from '../../shared/runtime/workerParentShutdown'
 import { createPiHookChannel } from '../main/controlSurface/agentHook/piHookChannel'
+import { createAntigravityHookChannel } from '../main/controlSurface/agentHook/antigravityHookChannel'
+import { join, resolve } from 'node:path'
 import { homedir } from 'node:os'
-import { resolve } from 'node:path'
 import { registerControlSurfaceHttpServer } from '../main/controlSurface/controlSurfaceHttpServer'
 import {
   createDesktopManagedControlSurface,
@@ -211,8 +212,10 @@ async function main(): Promise<void> {
       : {}),
   })
   const piHookChannel = createPiHookChannel()
+  const antigravityHookChannel = createAntigravityHookChannel()
   const agentHookChannels = {
     pi: piHookChannel,
+    antigravity: antigravityHookChannel,
     'claude-code': claudeHookChannel,
     codex: codexHookChannel,
   }
@@ -226,11 +229,32 @@ async function main(): Promise<void> {
       codexSessionDiscovery,
       runtimeExecutable: process.execPath,
       runtimePlatform: process.platform,
+      antigravityGlobalHookDirectory:
+        // Tests run with the developer's HOME unless they opt in with an isolated one.
+        process.env.NODE_ENV !== 'test' || process.env.OPENCOVE_TEST_ANTIGRAVITY_GLOBAL_HOOK === '1'
+          ? join(userDataPath, 'runtime', 'antigravity-hook')
+          : undefined,
+      // Every hook channel receives the same Worker setting resolver from the activity runtime.
+      residentPrimer: async residentContext =>
+        (await claudeHookChannel.resolveResidentPrimer?.(residentContext)) ?? null,
     }),
   )
+  const processEngine = createWorkerTerminalProcessEngine({ userDataPath })
+  const failingSpawnCwd =
+    process.env.NODE_ENV === 'test' ? process.env.OPENCOVE_TEST_PTY_SPAWN_FAILURE_CWD : undefined
+  if (failingSpawnCwd) {
+    // Contract tests: a spawn in this folder fails the way an exhausted host does (nothing starts).
+    const spawn = processEngine.spawn.bind(processEngine)
+    processEngine.spawn = async input => {
+      if (input.cwd === failingSpawnCwd) {
+        throw new Error('Test PTY spawn failure.')
+      }
+      return await spawn(input)
+    }
+  }
   const ptyRuntime = createHeadlessPtyRuntime({
     sessionDiscovery: codexSessionDiscovery,
-    processEngine: createWorkerTerminalProcessEngine({ userDataPath }),
+    processEngine,
   })
 
   const serverOptions = {
@@ -263,7 +287,7 @@ async function main(): Promise<void> {
       : () => {
           void disposeAndExit(0)
         },
-    agentHookChannels: [claudeHookChannel, codexHookChannel, piHookChannel],
+    agentHookChannels: [claudeHookChannel, codexHookChannel, piHookChannel, antigravityHookChannel],
     agentProviderRegistry,
   }
   const startServer = async () => {

@@ -4,6 +4,20 @@ export const deSettingsPanelAgent = {
   residentContextOff: 'Aus',
   residentContextHelp:
     'Unterstützten lokalen Agents eine kurze Anleitung zum Canvas mitgeben. Änderungen gelten, wenn eine Session startet oder ihr Kontext zurückgesetzt wird. Ausschalten entfernt bereits gesendete Hinweise nicht.',
+  controlLevelLabel: 'Agent-Kontrolle',
+  controlLevelOperator: 'Operator',
+  controlLevelCollaborator: 'Collaborator',
+  controlLevelHelp: 'Lege fest, was Agents auf dem Canvas in OpenCove ändern dürfen.',
+  controlLevelOperatorHelp:
+    'Operator: Agents auf dem Canvas können alles, was du in OpenCove kannst, auch Einstellungen ändern, Plugins aktivieren, Projekte und Verbindungen hinzufügen und diese Stufe ändern.',
+  controlLevelCollaboratorHelp:
+    'Collaborator: Agents arbeiten mit Canvas, Dateien, Terminals und anderen Agents, können aber keine Plugins oder Einstellungen ändern, keine Projekte oder Verbindungen hinzufügen und diese Stufe nicht ändern.',
+  workerAccessLabel: 'Agents verwalten den Worker',
+  workerAccessHelp: 'Erlaube Operator-Agents, den Worker selbst zu verwalten.',
+  workerAccessOnHelp:
+    'An: Operator-Agents können auch die Worker-Konfiguration ändern, den Worker herunterfahren, den Browser-Zugang ändern und eine angemeldete Web-Sitzung öffnen. Eine Web-Sitzung, die ein Agent öffnet, ist durch die Stufe nicht begrenzt.',
+  workerAccessOffHelp:
+    'Aus: Nur du verwaltest den Worker, unter Einstellungen → Worker. Ein Agent kann das ausschalten, aber nur du kannst es einschalten.',
   title: 'Agent',
   defaultAgentLabel: 'Standard-Agent',
   defaultAgentHelp: 'Der Standard-KI-Anbieter für neue Aufgaben und Terminals.',

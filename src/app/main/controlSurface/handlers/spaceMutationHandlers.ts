@@ -1,5 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import type { ControlSurface } from '../controlSurface'
+import { registerOperation } from '../registerOperation'
+import {
+  spaceCreateEmptyOperation,
+  spaceSetAttributesOperation,
+} from '../../../../shared/contracts/controlSurface/operations/domains/space'
 import type { ControlSurfaceContext } from '../types'
 import type { WorkerTopologyStore } from '../topology/topologyStore'
 import { createAppError } from '../../../../shared/errors/appError'
@@ -175,10 +180,9 @@ export function registerSpaceMutationHandlers(
   const announce = (revision: number, operationId: string) =>
     deps.publishSyncEvent?.({ type: 'app_state.updated', revision, operationId })
 
-  controlSurface.register('space.createEmpty', {
-    kind: 'command',
-    validate: normalizeCreatePayload,
-    handle: async (ctx, input): Promise<CreateSpaceResult> => {
+  registerOperation(controlSurface, spaceCreateEmptyOperation, {
+    handle: async (ctx, payload): Promise<CreateSpaceResult> => {
+      const input = normalizeCreatePayload(payload)
       const store = await deps.getPersistenceStore()
       const mounts = (await deps.topology.listMounts({ projectId: input.projectId })).mounts
       const { revision, result } = await commitWorkspaceChange(ctx, store, state => {
@@ -236,10 +240,9 @@ export function registerSpaceMutationHandlers(
     defaultErrorCode: 'common.unexpected',
   })
 
-  controlSurface.register('space.setAttributes', {
-    kind: 'command',
-    validate: normalizeUpdatePayload,
-    handle: async (ctx, input): Promise<UpdateSpaceResult> => {
+  registerOperation(controlSurface, spaceSetAttributesOperation, {
+    handle: async (ctx, payload): Promise<UpdateSpaceResult> => {
+      const input = normalizeUpdatePayload(payload)
       const store = await deps.getPersistenceStore()
       const { revision, result } = await commitWorkspaceChange(ctx, store, state => {
         const workspace = state.workspaces.find(item =>

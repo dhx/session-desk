@@ -57,6 +57,7 @@ import { DEFAULT_AGENT_SETTINGS } from './agentSettings.defaults'
 import { normalizeTerminalDisplayReference } from './terminalDisplayCalibration'
 import { normalizeVoiceSettings } from './voiceSettings'
 import type { AgentSettings, TaskTitleProvider } from './agentSettings.types'
+import { normalizeAgentControlLevel, normalizeAgentWorkerAccess } from './agentControlLevel'
 
 export {
   FOCUS_NODE_TARGET_ZOOM_STEP,
@@ -423,6 +424,8 @@ export function normalizeAgentSettings(value: unknown): AgentSettings {
     agentProviderOrder,
     agentFullAccess,
     agentResidentContext: value.agentResidentContext === 'off' ? 'off' : 'suggest',
+    agentControlLevel: normalizeAgentControlLevel(value),
+    agentWorkerAccess: normalizeAgentWorkerAccess(value),
     codexReuseRunningAppServer,
     defaultTerminalProfileId:
       defaultTerminalProfileId.length > 0
