@@ -33,7 +33,7 @@ describe('managed Claude launch identity', () => {
         expect(plan.launchMode).toBe('new')
         expect(plan.args).toEqual([
           '--permission-mode',
-          'default',
+          'auto',
           '--session-id',
           plan.resumeSessionId,
           '--',
@@ -64,7 +64,7 @@ describe('managed Claude launch identity', () => {
 
       expect(plan.resumeSessionId).toBe(resumeSessionId)
       expect(plan.launchMode).toBe('resume')
-      expect(plan.args).toEqual(['--permission-mode', 'default', '--resume', resumeSessionId])
+      expect(plan.args).toEqual(['--permission-mode', 'auto', '--resume', resumeSessionId])
     } finally {
       await artifacts.dispose()
     }

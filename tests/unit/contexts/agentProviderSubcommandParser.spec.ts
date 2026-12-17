@@ -65,7 +65,7 @@ for (const provider of createBuiltinAgentProviderContributions({
             raw: [],
             unknown: [],
           })
-          expect(parsed.values['--permission-mode']).toBe('default')
+          expect(parsed.values['--permission-mode']).toBe('auto')
           expect(parsed.values['--model']).toBe(model ?? undefined)
           expect(parsed.values['--session-id']).toBe(managed.plan.resumeSessionId)
         } else if (id === 'pi') {

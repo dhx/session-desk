@@ -62,14 +62,21 @@ function appendStringOption(args: string[], option: string, value: string): void
   }
 }
 
+/** The permission mode a Claude Code agent starts in while Full Access is off. */
+export const CLAUDE_PERMISSION_MODE_WITHOUT_FULL_ACCESS = 'auto'
+
 function appendClaudeAccessArgs(args: string[], agentFullAccess: boolean): void {
   if (agentFullAccess) {
     args.push('--dangerously-skip-permissions')
     return
   }
 
-  // Explicit, so "off" never falls back to the user's own default mode (e.g. auto mode).
-  args.push('--permission-mode', 'default')
+  // Session Desk: auto mode. Claude Code's classifier checks each action before it runs, and
+  // nothing bypasses the permission check; upstream (#609) starts in `default`, which asks the
+  // person before every command or edit. Explicit, so "off" never falls back to the user's own
+  // default mode. Where auto mode is not available to the session (model, organisation policy),
+  // Claude Code starts in its manual mode by itself.
+  args.push('--permission-mode', CLAUDE_PERMISSION_MODE_WITHOUT_FULL_ACCESS)
 }
 
 function appendCodexAccessArgs(args: string[], agentFullAccess: boolean): void {

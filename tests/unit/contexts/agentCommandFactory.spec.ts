@@ -160,7 +160,7 @@ describe('buildAgentLaunchCommand', () => {
     expect(command.command).toBe('claude')
     expect(command.args).toEqual([
       '--permission-mode',
-      'default',
+      'auto',
       '--session-id',
       claudeSessionId,
       '--',
@@ -170,7 +170,7 @@ describe('buildAgentLaunchCommand', () => {
     expect(command.resumeSessionId).toBe(claudeSessionId)
   })
 
-  it('pins claude to its explicit default permission mode on resume when full access is disabled', () => {
+  it('pins claude to auto mode on resume when full access is disabled', () => {
     const command = buildAgentLaunchCommand({
       provider: 'claude-code',
       mode: 'resume',
@@ -181,7 +181,7 @@ describe('buildAgentLaunchCommand', () => {
 
     expect(command.args).toEqual([
       '--permission-mode',
-      'default',
+      'auto',
       '--model',
       'sonnet',
       '--resume',
