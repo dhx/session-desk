@@ -27,6 +27,7 @@ import { useWebsiteNodeNativeView } from './WebsiteNode.nativeView'
 import { useWebsiteNodeFrameConstraints } from './WebsiteNode.frame'
 import { WebsiteNodeBody } from './WebsiteNode.body'
 import { WebsiteNodeBrowserTools } from './WebsiteNode.browserTools'
+import { closeDeskWindow, useDeskWindowsAvailable } from './WebsiteNode.deskWindow'
 import { useWebsiteNodeLiveSync } from './WebsiteNode.liveSync'
 import type { WebsiteNodeProps } from './WebsiteNode.types'
 
@@ -69,6 +70,16 @@ export function WebsiteNode({
   const isOccluded = runtime?.isOccluded === true
   const nativeApiAvailable = typeof window.opencoveApi?.websiteWindow?.activate === 'function'
   const effectiveBrowserMode = nativeApiAvailable ? browserDefaultMode : browserMode
+  // dhx: in a container desk's Web UI the page runs in a window on the desk's own screen instead of the
+  // web-compatible viewer, unless the node was switched to that viewer on purpose (WebsiteNode.deskWindow).
+  const deskWindowsOffered = useDeskWindowsAvailable(!nativeApiAvailable)
+  const deskWindowMode = !nativeApiAvailable && deskWindowsOffered && browserMode !== 'iframe'
+  const handleClose = useCallback(() => {
+    if (deskWindowMode) {
+      closeDeskWindow(nodeId)
+    }
+    onClose()
+  }, [deskWindowMode, nodeId, onClose])
   const hasPageUrl = url.trim().length > 0
   const nativeRuntimeAvailable = effectiveBrowserMode === 'native' && nativeApiAvailable
   const nativeViewEnabled = nativeRuntimeAvailable && hasPageUrl
@@ -293,7 +304,11 @@ export function WebsiteNode({
               </IconButton>
             </>
           }
-          close={{ label: t('websiteNode.close'), className: 'website-node__close', onClose }}
+          close={{
+            label: t('websiteNode.close'),
+            className: 'website-node__close',
+            onClose: handleClose,
+          }}
         />
 
         <WebsiteNodeBrowserTools
@@ -448,6 +463,7 @@ export function WebsiteNode({
           effectiveBrowserMode={effectiveBrowserMode}
           nativeApiAvailable={nativeApiAvailable}
           nativeViewEnabled={nativeViewEnabled}
+          deskWindowMode={deskWindowMode}
           hasPageUrl={hasPageUrl}
           lifecycle={lifecycle}
           isCanvasZoomFrozen={isCanvasZoomFrozen}

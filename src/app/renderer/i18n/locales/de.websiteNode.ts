@@ -29,6 +29,8 @@ export const deWebsiteNode = {
   iframeUnavailableTitle: 'Diese Seite lässt sich im webtauglichen Viewer nicht anzeigen',
   iframeUnavailableDetail:
     'Manche Seiten sperren eingebettete Browser mit ihrer eigenen Sicherheitsrichtlinie. Für vollen Zugriff den Browser im Desktop-Client verwenden.',
+  deskWindowOpening: 'Die Seite öffnet sich im Desk …',
+  deskWindowFailedTitle: 'Der Desk konnte diese Seite nicht öffnen',
   appOriginRefusedTitle: 'OpenCove zeigt sich nicht selbst in einem Website-Fenster',
   appOriginRefusedDetail:
     'Diese Adresse gehört zu OpenCove. Eingebettet hätte die Seite Zugriff auf deine OpenCove-Session.',
