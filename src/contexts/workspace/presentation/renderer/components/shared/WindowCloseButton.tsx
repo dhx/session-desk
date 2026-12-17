@@ -38,3 +38,46 @@ export function WindowCloseButton({
     </IconButton>
   )
 }
+
+/**
+ * A small icon button for a window header's actions, the way the close control is made: it does not start a
+ * drag and does not reach the window behind it. `pressed` marks a toggle that is on.
+ */
+export function WindowIconButton({
+  label,
+  pressed,
+  disabled,
+  onClick,
+  className,
+  children,
+  'data-testid': testId,
+  'data-shown': shown,
+}: {
+  label: string
+  pressed?: boolean
+  disabled?: boolean
+  onClick: () => void
+  className?: string
+  children: React.ReactNode
+  'data-testid'?: string
+  'data-shown'?: string
+}): React.JSX.Element {
+  return (
+    <IconButton
+      label={label}
+      size="xs"
+      className={['nodrag', className].filter(Boolean).join(' ')}
+      data-testid={testId}
+      data-shown={shown}
+      aria-pressed={pressed}
+      disabled={disabled}
+      onPointerDown={event => event.stopPropagation()}
+      onClick={event => {
+        event.stopPropagation()
+        onClick()
+      }}
+    >
+      {children}
+    </IconButton>
+  )
+}

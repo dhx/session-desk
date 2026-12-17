@@ -427,6 +427,8 @@ export const de = {
     directoryMismatch: 'VERZ. ABWEICHEND',
     directoryMismatchTitle:
       'Gebundenes Verzeichnis: {{executionDirectory}}\nAktuelles Verzeichnis: {{expectedDirectory}}',
+    showDeskWindow: '{{title}} neben dem Terminal zeigen',
+    hideDeskWindow: '{{title}} ausblenden',
     copyLastMessage: 'Letzte Agent-Nachricht kopieren',
     copyingLastMessage: 'Kopiere letzte Agent-Nachricht',
     pluginLinkUnavailable: '{{title}} (für dieses Fenster noch kein Link)',

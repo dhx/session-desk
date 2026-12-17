@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
 import type { JSX } from 'react'
-import { useTranslation } from '@app/renderer/i18n'
 
 // The desk's windows (dhx): in the Web UI of a container desk, the gate in front of it can
 // run a real Chromium window per website node on the desk's own screen (Xpra) and show it under /_xpra/. The page
@@ -58,16 +57,51 @@ export function useDeskWindowsAvailable(enabled: boolean): boolean {
 
 type DeskWindow = { wid: number }
 
+// A website node that shows a window someone else opened (an agent in a terminal) has this address: the desk's own
+// origin, the X window, and the terminal it belongs to. It stays an ordinary HTTPS URL, so node.create and the
+// workspace keep it as it is; the node attaches to the window instead of opening one.
+const DESK_WINDOW_PATH = /^\/_xpra\/window\/(\d+)$/
+
+export function deskWindowNodeUrl(
+  wid: number,
+  ownerNodeId: string,
+  origin = window.location.origin,
+): string {
+  const url = new URL(`/_xpra/window/${wid}`, origin)
+  url.searchParams.set('terminal', ownerNodeId)
+  return url.toString()
+}
+
+export function parseDeskWindowNodeUrl(
+  raw: string,
+  origin = window.location.origin,
+): { wid: number; ownerNodeId: string | null } | null {
+  let url: URL
+  try {
+    url = new URL(raw)
+  } catch {
+    return null
+  }
+  const match = url.origin === origin ? DESK_WINDOW_PATH.exec(url.pathname) : null
+  if (!match) {
+    return null
+  }
+  return { wid: Number(match[1]), ownerNodeId: url.searchParams.get('terminal') }
+}
+
 async function requestDeskWindow(
   nodeId: string,
   url: string,
   navigate: boolean,
 ): Promise<DeskWindow> {
+  const attached = parseDeskWindowNodeUrl(url)
   const res = await fetch(DESK_WINDOWS_ENDPOINT, {
     method: 'POST',
     credentials: 'same-origin',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ node: nodeId, url, navigate }),
+    body: JSON.stringify(
+      attached ? { node: nodeId, wid: attached.wid } : { node: nodeId, url, navigate },
+    ),
   })
   const body = (await res.json().catch(() => ({}))) as { wid?: unknown; error?: unknown }
   if (!res.ok || typeof body.wid !== 'number') {
@@ -99,12 +133,16 @@ export function WebsiteNodeDeskWindow({
   nodeId,
   url,
   displayTitle,
+  openingLabel,
+  failedLabel,
 }: {
   nodeId: string
   url: string
   displayTitle: string
+  /** The body, which owns the translations, names the two states. */
+  openingLabel: string
+  failedLabel: string
 }): JSX.Element {
-  const { t } = useTranslation()
   const [wid, setWid] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
   // The URL the window last loaded: a new URL from the node's address bar loads in the same window. Asking twice
@@ -135,9 +173,7 @@ export function WebsiteNodeDeskWindow({
   if (error) {
     return (
       <div className="website-node__native-placeholder nodrag" role="status">
-        <div className="website-node__native-placeholder-title">
-          {t('websiteNode.deskWindowFailedTitle')}
-        </div>
+        <div className="website-node__native-placeholder-title">{failedLabel}</div>
         <div className="website-node__native-placeholder-detail">{error}</div>
       </div>
     )
@@ -145,9 +181,7 @@ export function WebsiteNodeDeskWindow({
   if (wid === null) {
     return (
       <div className="website-node__native-placeholder nodrag" role="status">
-        <div className="website-node__native-placeholder-title">
-          {t('websiteNode.deskWindowOpening')}
-        </div>
+        <div className="website-node__native-placeholder-title">{openingLabel}</div>
       </div>
     )
   }
@@ -160,4 +194,34 @@ export function WebsiteNodeDeskWindow({
       allow="clipboard-read; clipboard-write"
     />
   )
+}
+
+export type TerminalDeskWindow = {
+  wid: number
+  title: string
+  program: string
+  kind: 'browser' | 'app'
+  url?: string
+}
+
+/** The windows the programs of a terminal node opened on the desk's screen (an agent's pages, its apps). */
+export async function listTerminalDeskWindows(ownerNodeId: string): Promise<TerminalDeskWindow[]> {
+  const res = await fetch(`${DESK_WINDOWS_ENDPOINT}?owner=${encodeURIComponent(ownerNodeId)}`, {
+    credentials: 'same-origin',
+  })
+  if (!res.ok) {
+    return []
+  }
+  const body = (await res.json().catch(() => ({}))) as { windows?: unknown }
+  return Array.isArray(body.windows)
+    ? (body.windows as TerminalDeskWindow[]).filter(w => Number.isInteger(w?.wid) && w.wid > 0)
+    : []
+}
+
+export function deskWindowIconUrl(
+  window: Pick<TerminalDeskWindow, 'wid' | 'url' | 'title'>,
+): string {
+  // The page's favicon changes with the page: the address carries what it depends on, so the browser asks again.
+  const version = encodeURIComponent(window.url ?? window.title)
+  return `${DESK_WINDOWS_ENDPOINT}/icon?wid=${window.wid}&v=${version}`
 }

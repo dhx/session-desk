@@ -73,7 +73,13 @@ export function WebsiteNodeBody({
             <WebsiteNodeNativePlaceholder onOpenAsIframe={onOpenAsIframe} />
           ) : null}
           {deskWindowMode && hasPageUrl ? (
-            <WebsiteNodeDeskWindow nodeId={nodeId} url={url} displayTitle={displayTitle} />
+            <WebsiteNodeDeskWindow
+              nodeId={nodeId}
+              url={url}
+              displayTitle={displayTitle}
+              openingLabel={t('websiteNode.deskWindowOpening')}
+              failedLabel={t('websiteNode.deskWindowFailedTitle')}
+            />
           ) : null}
           {!deskWindowMode && effectiveBrowserMode === 'iframe' && hasPageUrl ? (
             <WebsiteNodeIframe url={url} displayTitle={displayTitle} />

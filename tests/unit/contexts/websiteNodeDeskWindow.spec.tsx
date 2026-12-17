@@ -49,7 +49,13 @@ describe('WebsiteNode desk window', () => {
   it('shows the node window and loads a new address in the same window', async () => {
     fetchMock.mockImplementation(async () => jsonResponse(200, { node: 'n1', wid: 4194307 }))
     const { rerender } = render(
-      <WebsiteNodeDeskWindow nodeId="n1" url="https://example.org/" displayTitle="Example" />,
+      <WebsiteNodeDeskWindow
+        nodeId="n1"
+        url="https://example.org/"
+        displayTitle="Example"
+        openingLabel="Opening"
+        failedLabel="Could not open"
+      />,
     )
 
     const frame = await screen.findByTitle('Example')
@@ -59,7 +65,13 @@ describe('WebsiteNode desk window', () => {
     expect(first).toEqual({ node: 'n1', url: 'https://example.org/', navigate: false })
 
     rerender(
-      <WebsiteNodeDeskWindow nodeId="n1" url="https://www.debian.org/" displayTitle="Example" />,
+      <WebsiteNodeDeskWindow
+        nodeId="n1"
+        url="https://www.debian.org/"
+        displayTitle="Example"
+        openingLabel="Opening"
+        failedLabel="Could not open"
+      />,
     )
     await waitFor(() => {
       const last = JSON.parse(String(fetchMock.mock.calls.at(-1)?.[1]?.body))
@@ -72,7 +84,15 @@ describe('WebsiteNode desk window', () => {
     fetchMock.mockResolvedValue(
       jsonResponse(502, { error: 'the new window did not appear on the screen' }),
     )
-    render(<WebsiteNodeDeskWindow nodeId="n1" url="https://example.org/" displayTitle="Example" />)
+    render(
+      <WebsiteNodeDeskWindow
+        nodeId="n1"
+        url="https://example.org/"
+        displayTitle="Example"
+        openingLabel="Opening"
+        failedLabel="Could not open"
+      />,
+    )
 
     expect(
       await screen.findByText('the new window did not appear on the screen'),

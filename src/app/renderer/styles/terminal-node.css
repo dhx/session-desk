@@ -426,6 +426,39 @@
   cursor: default;
 }
 
+/* dhx: the windows this terminal's programs opened on the desk's screen (TerminalNodeDeskWindows). */
+.terminal-node__desk-windows {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.terminal-node__desk-window {
+  border: 2px solid transparent;
+  border-radius: var(--cove-radius-xs);
+}
+
+.terminal-node__desk-window[data-shown='true'] {
+  border-color: var(--cove-accent);
+}
+
+.terminal-node__desk-window-icon {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+}
+
+.terminal-node__desk-window-fallback {
+  width: 16px;
+  height: 16px;
+  font-size: var(--cove-font-size-caption);
+  line-height: 16px;
+  text-align: center;
+  border-radius: var(--cove-radius-2xs);
+  background: var(--cove-surface-hover);
+  color: var(--cove-text);
+}
+
 .terminal-node__action--icon {
   width: 24px;
   height: 24px;

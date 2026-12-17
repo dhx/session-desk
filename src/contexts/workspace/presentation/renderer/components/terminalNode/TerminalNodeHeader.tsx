@@ -14,6 +14,12 @@ import { InlineNodeTitleEditor } from '../shared/InlineNodeTitleEditor'
 import { NodeKindIcon } from '../shared/NodeKindIcon'
 import { WindowHeader } from '../shared/WindowHeader'
 
+/** Draws the desk windows' icons with the header's labels ("Show <title> next to the terminal", "Hide <title>"). */
+export type RenderDeskWindows = (labels: {
+  showLabel: (title: string) => string
+  hideLabel: (title: string) => string
+}) => ReactNode
+
 interface TerminalNodeHeaderProps {
   title: string
   fixedTitlePrefix?: string | null
@@ -33,6 +39,11 @@ interface TerminalNodeHeaderProps {
   onCopyLastMessage?: () => Promise<void>
   /** Plugin link buttons; shown for every terminal and agent window, whatever runs in it. */
   headerLinks?: ReactNode
+  /**
+   * The windows the terminal's programs opened on a container desk's screen (TerminalNodeDeskWindows), drawn with
+   * the header's own labels.
+   */
+  renderDeskWindows?: RenderDeskWindows
   onReloadSession?: () => Promise<void>
   onListSessions?: (limit?: number) => Promise<AgentSessionSummary[]>
   onSwitchSession?: (summary: AgentSessionSummary) => Promise<void>
@@ -56,6 +67,7 @@ export function TerminalNodeHeader({
   onClose,
   onCopyLastMessage,
   headerLinks,
+  renderDeskWindows,
   onReloadSession,
   onListSessions,
   onSwitchSession,
@@ -218,6 +230,12 @@ export function TerminalNodeHeader({
             </button>
           ) : null}
 
+          {renderDeskWindows?.({
+            showLabel: windowTitle =>
+              t('terminalNodeHeader.showDeskWindow', { title: windowTitle }),
+            hideLabel: windowTitle =>
+              t('terminalNodeHeader.hideDeskWindow', { title: windowTitle }),
+          })}
           {headerLinks}
         </>
       }

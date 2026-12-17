@@ -401,6 +401,8 @@ export const zhCN = {
   terminalNodeHeader: {
     directoryMismatch: '目录不匹配',
     directoryMismatchTitle: '绑定目录：{{executionDirectory}}\n原目录：{{expectedDirectory}}',
+    showDeskWindow: '在终端旁显示 {{title}}',
+    hideDeskWindow: '隐藏 {{title}}',
     copyLastMessage: '复制上一条 Agent 消息',
     copyingLastMessage: '正在复制上一条 Agent 消息',
     pluginLinkUnavailable: '{{title}}（此窗口暂无链接）',

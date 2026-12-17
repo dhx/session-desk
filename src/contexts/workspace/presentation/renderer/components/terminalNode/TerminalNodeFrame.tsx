@@ -10,7 +10,7 @@ import type {
   AgentSessionSummary,
   TerminalSessionStateSource,
 } from '@shared/contracts/dto'
-import { TerminalNodeHeader } from './TerminalNodeHeader'
+import { TerminalNodeHeader, type RenderDeskWindows } from './TerminalNodeHeader'
 import { WindowPlate } from '../shared/WindowPlate'
 import { TerminalNodeFindBar } from './TerminalNodeFindBar'
 import { TerminalNodeNotices } from './TerminalNodeNotices'
@@ -64,6 +64,7 @@ interface TerminalNodeFrameProps {
   onClose: () => void
   onCopyLastMessage?: () => Promise<void>
   headerLinks?: ReactNode
+  renderDeskWindows?: RenderDeskWindows
   onReloadSession?: () => Promise<void>
   /** Approves the folder the window starts in (the human-only approval); offered with `approved_path_required`. */
   /** The folder `onApproveFolder` approves; named in the message. */
@@ -126,6 +127,7 @@ export function TerminalNodeFrame({
   onClose,
   onCopyLastMessage,
   headerLinks,
+  renderDeskWindows,
   onReloadSession,
   approvalFolder = null,
   onApproveFolder,
@@ -277,6 +279,7 @@ export function TerminalNodeFrame({
         onClose={onClose}
         onCopyLastMessage={onCopyLastMessage}
         headerLinks={headerLinks}
+        renderDeskWindows={renderDeskWindows}
         onReloadSession={onReloadSession}
         onListSessions={onListSessions}
         onSwitchSession={onSwitchSession}
