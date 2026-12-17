@@ -172,101 +172,126 @@ export function disposeAgentModelService(): void {
   disposeCodexModelCatalog()
 }
 
-export async function listAgentModels(options: {
+interface ListAgentModelsOptions {
   provider: AgentProviderId
   executablePathOverride?: string | null
-}): Promise<ListAgentModelsResult> {
+}
+
+type AgentModelLister = (options: ListAgentModelsOptions) => Promise<ListAgentModelsResult>
+
+async function listCodexModels(options: ListAgentModelsOptions): Promise<ListAgentModelsResult> {
   const { provider } = options
-
-  if (provider === 'codex') {
-    const cachedResult = readCachedCodexModels()
-    if (cachedResult) {
-      return cachedResult
-    }
-
-    if (!codexModelsRequestInFlight) {
-      codexModelsRequestInFlight = (async () => {
-        const fetchedAt = new Date().toISOString()
-
-        try {
-          const models = await listCodexModelsFromCli(options.executablePathOverride)
-          return rememberCodexModels({
-            provider,
-            source: 'codex-cli',
-            fetchedAt,
-            models,
-            error: null,
-          })
-        } catch (error) {
-          return rememberCodexModels({
-            provider,
-            source: 'codex-cli',
-            fetchedAt,
-            models: [],
-            error: createAppErrorDescriptor('agent.list_models_failed', {
-              debugMessage: toErrorMessage(error),
-            }),
-          })
-        } finally {
-          codexModelsRequestInFlight = null
-        }
-      })()
-    }
-
-    return cloneListAgentModelsResult(await codexModelsRequestInFlight)
+  const cachedResult = readCachedCodexModels()
+  if (cachedResult) {
+    return cachedResult
   }
 
-  if (provider === 'opencode') {
-    const fetchedAt = new Date().toISOString()
+  if (!codexModelsRequestInFlight) {
+    codexModelsRequestInFlight = (async () => {
+      const fetchedAt = new Date().toISOString()
 
-    try {
-      return {
-        provider,
-        source: 'opencode-cli',
-        fetchedAt,
-        models: await listOpenCodeModelsFromCli(options.executablePathOverride),
-        error: null,
+      try {
+        const models = await listCodexModelsFromCli(options.executablePathOverride)
+        return rememberCodexModels({
+          provider,
+          source: 'codex-cli',
+          fetchedAt,
+          models,
+          error: null,
+        })
+      } catch (error) {
+        return rememberCodexModels({
+          provider,
+          source: 'codex-cli',
+          fetchedAt,
+          models: [],
+          error: createAppErrorDescriptor('agent.list_models_failed', {
+            debugMessage: toErrorMessage(error),
+          }),
+        })
+      } finally {
+        codexModelsRequestInFlight = null
       }
-    } catch (error) {
-      return {
-        provider,
-        source: 'opencode-cli',
-        fetchedAt,
-        models: [],
-        error: createAppErrorDescriptor('agent.list_models_failed', {
-          debugMessage: toErrorMessage(error),
-        }),
-      }
-    }
+    })()
   }
 
-  if (provider === 'gemini') {
-    return {
-      provider,
-      source: 'gemini-cli',
-      fetchedAt: new Date().toISOString(),
-      models: listGeminiCliFallbackModels(),
-      error: null,
-    }
-  }
+  return cloneListAgentModelsResult(await codexModelsRequestInFlight)
+}
 
+async function listOpenCodeModels(options: ListAgentModelsOptions): Promise<ListAgentModelsResult> {
+  const { provider } = options
   const fetchedAt = new Date().toISOString()
 
-  if (provider === 'pi' || provider === 'kimi') {
+  try {
     return {
       provider,
-      source: 'none',
+      source: 'opencode-cli',
       fetchedAt,
-      models: [],
+      models: await listOpenCodeModelsFromCli(options.executablePathOverride),
       error: null,
     }
+  } catch (error) {
+    return {
+      provider,
+      source: 'opencode-cli',
+      fetchedAt,
+      models: [],
+      error: createAppErrorDescriptor('agent.list_models_failed', {
+        debugMessage: toErrorMessage(error),
+      }),
+    }
   }
+}
 
+// Session Desk: the built-in list only. Upstream reads the list from Gemini CLI's settings schema
+// on GitHub, which would be a request to a third party.
+async function listGeminiModels(options: ListAgentModelsOptions): Promise<ListAgentModelsResult> {
   return {
-    provider,
+    provider: options.provider,
+    source: 'gemini-cli',
+    fetchedAt: new Date().toISOString(),
+    models: listGeminiCliFallbackModels(),
+    error: null,
+  }
+}
+
+/** No authoritative local catalog: report an empty list instead of guessing. */
+async function listNoModels(options: ListAgentModelsOptions): Promise<ListAgentModelsResult> {
+  return {
+    provider: options.provider,
+    source: 'none',
+    fetchedAt: new Date().toISOString(),
+    models: [],
+    error: null,
+  }
+}
+
+async function listClaudeCodeModels(
+  options: ListAgentModelsOptions,
+): Promise<ListAgentModelsResult> {
+  return {
+    provider: options.provider,
     source: 'claude-static',
-    fetchedAt,
+    fetchedAt: new Date().toISOString(),
     models: listClaudeCodeStaticModels(),
     error: null,
   }
+}
+
+/** Each provider's model source. A provider without an entry is a compile error. */
+const AGENT_MODEL_LISTERS: Readonly<Record<AgentProviderId, AgentModelLister>> = {
+  'claude-code': listClaudeCodeModels,
+  codex: listCodexModels,
+  opencode: listOpenCodeModels,
+  gemini: listGeminiModels,
+  pi: listNoModels,
+  kimi: listNoModels,
+  // `agy models` needs a signed-in account; the model is chosen in agy or typed as a custom one.
+  antigravity: listNoModels,
+}
+
+export async function listAgentModels(
+  options: ListAgentModelsOptions,
+): Promise<ListAgentModelsResult> {
+  return await AGENT_MODEL_LISTERS[options.provider](options)
 }

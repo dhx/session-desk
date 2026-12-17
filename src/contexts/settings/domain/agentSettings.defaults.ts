@@ -1,4 +1,5 @@
 import { resolveDefaultFirstAgentProviderOrder } from './agentSettings.providers'
+import { DEFAULT_AGENT_CONTROL_LEVEL, DEFAULT_AGENT_WORKER_ACCESS } from './agentControlLevel'
 import { DEFAULT_TERMINAL_BACKGROUND_MODE } from './terminalBackgroundSettings'
 import type { AgentSettings } from './agentSettings'
 import { DEFAULT_AGENT_ENV_BY_PROVIDER } from './agentEnv'
@@ -30,6 +31,10 @@ export const DEFAULT_AGENT_SETTINGS: AgentSettings = {
   // Off for every install, new or old: this fork never turns it on by itself (see agentSettings.ts).
   agentFullAccess: false,
   agentResidentContext: 'suggest',
+  // Session Desk: agents start in their own project; see normalizeAgentControlLevel.
+  agentControlLevel: DEFAULT_AGENT_CONTROL_LEVEL,
+  // Session Desk: agents do not manage the Worker until a person turns this on.
+  agentWorkerAccess: DEFAULT_AGENT_WORKER_ACCESS,
   codexReuseRunningAppServer: false,
   defaultTerminalProfileId: null,
   agentExecutablePathOverrideByProvider: DEFAULT_AGENT_EXECUTABLE_PATH_OVERRIDE_BY_PROVIDER,
@@ -40,6 +45,7 @@ export const DEFAULT_AGENT_SETTINGS: AgentSettings = {
     gemini: false,
     pi: false,
     kimi: false,
+    antigravity: false,
   },
   customModelByProvider: {
     'claude-code': '',
@@ -48,6 +54,7 @@ export const DEFAULT_AGENT_SETTINGS: AgentSettings = {
     gemini: '',
     pi: '',
     kimi: '',
+    antigravity: '',
   },
   customModelOptionsByProvider: {
     'claude-code': [],
@@ -56,6 +63,7 @@ export const DEFAULT_AGENT_SETTINGS: AgentSettings = {
     gemini: [],
     pi: [],
     kimi: [],
+    antigravity: [],
   },
   taskTitleProvider: 'default',
   taskTitleModel: '',

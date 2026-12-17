@@ -95,6 +95,9 @@ export default defineConfig({
       'tests/unit/scripts/ci-windows-install.spec.ts',
       'tests/unit/scripts/coverage-timeout.spec.ts',
       'tests/unit/scripts/pnpm-toolchain.spec.ts',
+      'tests/unit/scripts/e2e-workers.spec.ts',
+      // Reads upstream's release.yml, which this fork removed with the desktop release.
+      'tests/unit/scripts/macos-adhoc-signing.spec.ts',
       // Reads the macOS requirement of the desktop app from README.md and README_ZH.md; Session
       // Desk ships no desktop app and has its own README.
       'tests/unit/scripts/mac-minimum-system-version.spec.ts',

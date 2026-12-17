@@ -62,7 +62,14 @@ async function setup() {
   for (const id of ['agent.get', 'agent.list', 'node.get', 'space.get', 'session.snapshot']) {
     echo(id)
   }
-  for (const id of ['agent.prompt', 'node.create', 'note.create', 'task.claim']) {
+  for (const id of [
+    'agent.prompt',
+    'node.create',
+    'node.delete',
+    'node.move',
+    'note.create',
+    'task.claim',
+  ]) {
     echo(id, 'command')
   }
   echo('filesystem.readFileTextInMount')
@@ -149,6 +156,8 @@ describe('agent terminals stay in their workspace', () => {
       ['agent.list', { spaceId: 'space-b' }],
       ['node.get', { nodeId: 'node-b' }],
       ['space.get', { spaceId: 'space-b' }],
+      ['node.delete', { nodeIds: ['node-a', 'node-b'] }, 'command'],
+      ['node.move', { nodeIds: ['node-b'], to: { kind: 'root' } }, 'command'],
       ['session.snapshot', { sessionId: 'session-b' }],
       ['note.create', { spaceId: 'space-b', text: 'x' }, 'command'],
       ['node.create', { kind: 'note', space: { projectId: 'project-b' } }, 'command'],
@@ -235,6 +244,7 @@ const NOT_WORKSPACE_TARGETS: Record<string, string> = {
   skillId: 'a skill of a plugin',
   id: 'an operation name (system.operation.describe)',
   operationId: 'chosen by the caller to recognise its own tiling event',
+  attemptId: 'chosen by the caller so a repeated terminal start is recognised (node.create)',
   splitId: 'a place in the tiling layout of the Space named next to it',
   groupId: 'a place in the tiling layout of the Space named next to it',
   toGroupId: 'a place in the tiling layout of the Space named next to it',
