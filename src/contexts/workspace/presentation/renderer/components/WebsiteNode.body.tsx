@@ -10,6 +10,7 @@ import { useWebsiteWindowStore } from '../store/useWebsiteWindowStore'
 import { useWebsiteInitialSnapshot } from './WebsiteNode.snapshot'
 import { WebsiteNodeHomePage } from './WebsiteNode.homePage'
 import { WebsiteNodeIframe } from './WebsiteNode.iframe'
+import { WebsiteNodeDeskWindow } from './WebsiteNode.deskWindow'
 import { WebsiteNodeNativePlaceholder } from './WebsiteNode.nativePlaceholder'
 import { WindowPlate } from './shared/WindowPlate'
 
@@ -23,6 +24,7 @@ export function WebsiteNodeBody({
   effectiveBrowserMode,
   nativeApiAvailable,
   nativeViewEnabled,
+  deskWindowMode = false,
   hasPageUrl,
   lifecycle,
   isCanvasZoomFrozen,
@@ -43,6 +45,7 @@ export function WebsiteNodeBody({
   effectiveBrowserMode: BrowserMode
   nativeApiAvailable: boolean
   nativeViewEnabled: boolean
+  deskWindowMode?: boolean
   hasPageUrl: boolean
   lifecycle: WebsiteWindowLifecycle
   isCanvasZoomFrozen: boolean
@@ -59,7 +62,7 @@ export function WebsiteNodeBody({
     state => state.runtimeByNodeId[nodeId]?.snapshotDataUrl ?? null,
   )
   useWebsiteInitialSnapshot({ nodeId, url, lifecycle, isLoading, snapshotDataUrl })
-  const showsNativePlaceholder = browserMode === 'native' && !nativeApiAvailable
+  const showsNativePlaceholder = browserMode === 'native' && !nativeApiAvailable && !deskWindowMode
 
   return (
     <>
@@ -69,7 +72,16 @@ export function WebsiteNodeBody({
           {showsNativePlaceholder ? (
             <WebsiteNodeNativePlaceholder onOpenAsIframe={onOpenAsIframe} />
           ) : null}
-          {effectiveBrowserMode === 'iframe' && hasPageUrl ? (
+          {deskWindowMode && hasPageUrl ? (
+            <WebsiteNodeDeskWindow
+              nodeId={nodeId}
+              url={url}
+              displayTitle={displayTitle}
+              openingLabel={t('websiteNode.deskWindowOpening')}
+              failedLabel={t('websiteNode.deskWindowFailedTitle')}
+            />
+          ) : null}
+          {!deskWindowMode && effectiveBrowserMode === 'iframe' && hasPageUrl ? (
             <WebsiteNodeIframe url={url} displayTitle={displayTitle} />
           ) : null}
           {!showsNativePlaceholder && !hasPageUrl ? (

@@ -413,6 +413,8 @@ export const en = {
     directoryMismatch: 'DIR MISMATCH',
     directoryMismatchTitle:
       'Bound directory: {{executionDirectory}}\nCurrent directory: {{expectedDirectory}}',
+    showDeskWindow: 'Show {{title}} next to the terminal',
+    hideDeskWindow: 'Hide {{title}}',
     copyLastMessage: 'Copy last agent message',
     copyingLastMessage: 'Copying last agent message',
     pluginLinkUnavailable: '{{title}} (no link for this window yet)',

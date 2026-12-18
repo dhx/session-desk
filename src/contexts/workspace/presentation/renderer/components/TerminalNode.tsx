@@ -32,6 +32,7 @@ import { useTerminalViewportState } from './terminalNode/useTerminalViewportStat
 import { TerminalGeometryFeedback } from './terminalNode/TerminalGeometryFeedback'
 import { TerminalNodeFrame } from './terminalNode/TerminalNodeFrame'
 import { PluginNodeHeaderActions } from '@contexts/plugins/presentation/renderer/PluginNodeHeaderActions'
+import { TerminalNodeDeskWindows } from './terminalNode/TerminalNodeDeskWindows'
 import { resolveAgentNodeMinSize, resolveCanonicalNodeMinSize } from '../utils/workspaceNodeSizing'
 import type { TerminalNodeProps } from './TerminalNode.types'
 import { useLatestCallbackRef } from './terminalNode/useLatestCallbackRef'
@@ -472,6 +473,7 @@ export function TerminalNode({
       onClose={onClose}
       onCopyLastMessage={onCopyLastMessage}
       headerLinks={<PluginNodeHeaderActions nodeId={nodeId} />}
+      renderDeskWindows={labels => <TerminalNodeDeskWindows nodeId={nodeId} {...labels} />}
       onReloadSession={onReloadSession}
       approvalFolder={approvalFolder}
       onApproveFolder={onApproveFolder}

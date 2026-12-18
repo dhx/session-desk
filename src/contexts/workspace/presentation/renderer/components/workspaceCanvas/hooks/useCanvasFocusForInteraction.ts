@@ -4,6 +4,7 @@ import type { TerminalNodeData } from '../../../types'
 import type { WorkspaceCanvasProps } from '../types'
 import { useReadCanvasDocument } from '../../../store/canvasStoreContext'
 import { focusNodeInViewport } from '../helpers'
+import { resolveFocusGroupNode } from '../../terminalNode/TerminalNodeDeskWindows'
 
 /**
  * `window.focusForInteraction` (S7 of #647): centres a window in the viewport when "focus on
@@ -33,7 +34,8 @@ export function useCanvasFocusForInteraction({
         return
       }
 
-      const targetNode = readDocument().nodes.find(node => node.id === nodeId)
+      // dhx: a terminal with windows of its programs shown next to it centres together with them.
+      const targetNode = resolveFocusGroupNode(readDocument().nodes, nodeId)
       if (!targetNode) {
         return
       }
