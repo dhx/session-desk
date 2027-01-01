@@ -46,6 +46,10 @@ async function setup() {
           sortOrder: 0,
           endpointId: 'local',
           targetId: mountId,
+          rootPath: `/tmp/${mountId}`,
+          rootUri: `file:///tmp/${mountId}`,
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:00.000Z',
         })),
       }),
       // A live agent run whose session is not saved on its node yet.

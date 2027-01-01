@@ -43,9 +43,7 @@ function browserDrop(
 }
 
 function setup() {
-  const createDocumentNode = vi.fn<FilesystemNodesParams['nodeStore']['createDocumentNode']>(
-    () => null,
-  )
+  const createDocumentNode = vi.fn<FilesystemNodesParams['createDocumentNode']>(() => null)
   const onShowMessage = vi.fn()
   createCanvasDocumentHarness({
     workspaceId: 'one',
@@ -57,6 +55,7 @@ function setup() {
         directoryPath: '/project/.opencove/worktrees/feature',
         rect: { x: 0, y: 0, width: 300, height: 300 },
         targetMountId: null,
+        labelColor: null,
       },
     ],
   })

@@ -6,6 +6,7 @@ import {
   createVoiceHostEnv,
   resolveBundledVoiceHostEntryPath,
 } from '../../../src/contexts/voice/infrastructure/localEngine/forkVoiceHost'
+import type { VoiceAudioChunk } from '../../../src/contexts/voice/application/VoiceEngine'
 import { StubVoiceEngine } from '../../../src/contexts/voice/infrastructure/stubEngine/StubVoiceEngine'
 import { LocalVoiceEngine } from '../../../src/contexts/voice/infrastructure/localEngine/LocalVoiceEngine'
 import { createWorkerVoiceEngine } from '../../../src/contexts/voice/presentation/worker/createWorkerVoiceRuntime'
@@ -106,7 +107,7 @@ describe('stub voice engine', () => {
       text: 'run the tests',
       language: 'en',
     })
-    const chunks = []
+    const chunks: VoiceAudioChunk[] = []
     for await (const chunk of engine.speak('One. Two.', 'en', new AbortController().signal)) {
       chunks.push(chunk)
     }
@@ -118,7 +119,7 @@ describe('stub voice engine', () => {
   it('stops speaking once aborted', async () => {
     const engine = new StubVoiceEngine()
     const controller = new AbortController()
-    const indexes = []
+    const indexes: number[] = []
     for await (const chunk of engine.speak('One. Two. Three.', 'en', controller.signal)) {
       indexes.push(chunk.index)
       controller.abort()

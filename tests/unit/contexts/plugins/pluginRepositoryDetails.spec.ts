@@ -49,7 +49,7 @@ describe('plugin catalog switch', () => {
   )
   it('searches GitHub for the plugin topic when the catalog is on', async () => {
     const fetcher = vi.fn(
-      async () =>
+      async (_url: string | URL | Request) =>
         new Response(
           JSON.stringify({
             items: [

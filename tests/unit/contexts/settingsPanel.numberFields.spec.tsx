@@ -40,9 +40,6 @@ function Appearance({ settings, change }: SectionProps) {
   return (
     <AppearanceSection
       uiTheme={settings.uiTheme}
-      pixelEffects={settings}
-      onChangePixelEffect={noop}
-      onChangeCanvasBackgroundStyle={noop}
       uiFontSize={settings.uiFontSize}
       windowKindColorsEnabled={settings.windowKindColorsEnabled}
       windowMaterial={settings.windowMaterial}

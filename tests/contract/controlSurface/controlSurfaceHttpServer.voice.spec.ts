@@ -33,7 +33,7 @@ describe('voice routes (Web UI)', () => {
       ptyRuntime: {
         spawnSession: async () => ({ sessionId: 'unused' }),
         write: () => undefined,
-        resize: () => undefined,
+        resize: () => Promise.reject(new Error('This test resizes no terminal')),
         kill: () => undefined,
         onData: () => () => undefined,
         onExit: () => () => undefined,
@@ -63,7 +63,7 @@ describe('voice routes (Web UI)', () => {
 
   const post = (
     path: string,
-    body: Uint8Array | string,
+    body: Uint8Array<ArrayBuffer> | string,
     headers: Record<string, string> = {},
     auth = true,
   ) =>

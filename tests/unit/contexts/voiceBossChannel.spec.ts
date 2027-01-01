@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TerminalSessionStateEvent } from '../../../src/shared/contracts/dto'
 
 const api = vi.hoisted(() => ({
-  writeBossInput: vi.fn(async () => {}),
+  writeBossInput: vi.fn(async (_nodeId: string, _sessionId: string, _data: string) => {}),
   readFinalMessage: vi.fn(async (): Promise<string | null> => null),
 }))
 vi.mock('../../../src/contexts/voice/presentation/renderer/voiceApi', () => api)

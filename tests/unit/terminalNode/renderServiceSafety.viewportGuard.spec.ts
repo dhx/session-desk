@@ -27,13 +27,20 @@ function createFakeViewportTerminal() {
       this.syncCount += 1
       this._isSyncing = false
     },
-    _handleScroll: vi.fn(function (this: { _renderService: typeof renderService }) {
+    _handleScroll: vi.fn(function (
+      this: { _renderService: typeof renderService },
+      _event: { scrollTop: number },
+    ) {
       return this._renderService.dimensions.css.cell.height
     }),
-    scrollLines: vi.fn(function (this: { _renderService: typeof renderService }) {
+    scrollLines: vi.fn(function (this: { _renderService: typeof renderService }, _lines: number) {
       return this._renderService.dimensions.css.cell.height
     }),
-    scrollToLine: vi.fn(function (this: { _renderService: typeof renderService }) {
+    scrollToLine: vi.fn(function (
+      this: { _renderService: typeof renderService },
+      _line: number,
+      _immediate?: boolean,
+    ) {
       return this._renderService.dimensions.css.cell.height
     }),
   }

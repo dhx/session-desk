@@ -112,11 +112,10 @@ describe('endpoint.readDirectory', () => {
       payload: { endpointId: 'remote', path: '/remote' },
     })
 
-    expect(result.ok).toBe(true)
-    if (result.ok) {
-      expect(result.value.entries).toHaveLength(2)
-      expect(result.value.entries[0]?.name).toBe('src')
-    }
+    expect(result).toMatchObject({
+      ok: true,
+      value: { entries: [{ name: 'src' }, { name: 'README.md' }] },
+    })
 
     expect(invokeControlSurfaceMock).toHaveBeenCalledTimes(3)
     expect(invokeControlSurfaceMock.mock.calls[0]?.[1]).toMatchObject({
