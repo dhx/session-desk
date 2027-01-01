@@ -10,11 +10,8 @@ export interface VoiceBossAgent {
   workspaceName: string
 }
 
-/** What the app shell hands voice to find the boss agent in. */
-export type VoiceWorkspaces = readonly WorkspaceState[]
-
 /** Agent nodes that can receive voice prompts, in canvas order. */
-export function listVoiceBossAgents(workspaces: VoiceWorkspaces): VoiceBossAgent[] {
+export function listVoiceBossAgents(workspaces: readonly WorkspaceState[]): VoiceBossAgent[] {
   return workspaces.flatMap(workspace =>
     workspace.nodes
       .filter(node => node.data.sessionId && resolveAgentPresentation(node.data).isAgent)
@@ -24,6 +21,23 @@ export function listVoiceBossAgents(workspaces: VoiceWorkspaces): VoiceBossAgent
         title: node.data.title,
         workspaceName: workspace.name,
       })),
+  )
+}
+
+/** Whether two lists name the same agents, so a canvas write that changes none renders nothing. */
+export function isSameVoiceBossAgents(
+  a: readonly VoiceBossAgent[],
+  b: readonly VoiceBossAgent[],
+): boolean {
+  return (
+    a.length === b.length &&
+    a.every(
+      (agent, index) =>
+        agent.nodeId === b[index].nodeId &&
+        agent.sessionId === b[index].sessionId &&
+        agent.title === b[index].title &&
+        agent.workspaceName === b[index].workspaceName,
+    )
   )
 }
 

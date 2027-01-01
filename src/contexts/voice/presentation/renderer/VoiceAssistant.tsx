@@ -1,6 +1,6 @@
-import React, { useMemo } from 'react'
+import type React from 'react'
 import type { AgentSettings } from '@contexts/settings/domain'
-import { listVoiceBossAgents, type VoiceWorkspaces } from './bossChannel'
+import type { VoiceBossAgent } from './bossChannel'
 import { useVoiceAssistant } from './useVoiceAssistant'
 import { VoiceHoldButton } from './VoiceHoldButton'
 import { VoiceIndicator } from './VoiceIndicator'
@@ -8,16 +8,19 @@ import { VoiceTargetPicker } from './VoiceTargetPicker'
 
 export function VoiceAssistant({
   settings,
-  workspaces,
+  agents,
+  showWorkspace,
   onPickBoss,
 }: {
   settings: Pick<AgentSettings, 'voice' | 'keybindings'>
-  workspaces: VoiceWorkspaces
+  /** The agents that can receive voice prompts. */
+  agents: readonly VoiceBossAgent[]
+  /** Name each agent's workspace in the picker. */
+  showWorkspace: boolean
   onPickBoss: (nodeId: string) => void
 }): React.JSX.Element | null {
-  const { enabled, turn, engine, hold } = useVoiceAssistant(settings, workspaces)
+  const { enabled, turn, engine, hold } = useVoiceAssistant(settings, agents)
   const bossNodeId = settings.voice.bossNodeId
-  const agents = useMemo(() => listVoiceBossAgents(workspaces), [workspaces])
   const bossTitle = agents.find(agent => agent.nodeId === bossNodeId)?.title ?? ''
 
   if (!enabled) {
@@ -31,7 +34,7 @@ export function VoiceAssistant({
         <VoiceTargetPicker
           agents={agents}
           bossNodeId={bossTitle ? bossNodeId : null}
-          showWorkspace={workspaces.length > 1}
+          showWorkspace={showWorkspace}
           onPick={onPickBoss}
         />
       ) : null}
