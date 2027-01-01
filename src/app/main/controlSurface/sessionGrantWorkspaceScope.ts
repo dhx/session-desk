@@ -37,8 +37,8 @@ const ID_LIST_KEYS: Readonly<Record<string, string>> = {
 }
 const MOUNT_KEYS = new Set(['mountId'])
 
-/** Every input field that names a workspace-owned target (checked by a contract test). */
-export const WORKSPACE_TARGET_KEYS: ReadonlySet<string> = new Set([
+/** @internal Every input field that names a workspace-owned target, for the contract test. */
+export const workspaceTargetKeysForTests: ReadonlySet<string> = new Set([
   ...PROJECT_KEYS,
   ...SPACE_KEYS,
   ...NODE_KEYS,

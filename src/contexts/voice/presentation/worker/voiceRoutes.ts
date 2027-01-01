@@ -31,7 +31,6 @@ export const MAX_TRANSCRIBE_BYTES = MAX_TRANSCRIBE_SECONDS * PCM_SAMPLE_RATE * 2
 export const MAX_SPEAK_TEXT_BYTES = 4 * 1024
 /** Room for the JSON around the text and escaped characters. */
 const MAX_SPEAK_BODY_BYTES = 4 * MAX_SPEAK_TEXT_BYTES
-export { SPEECH_FRAME_HEADER_BYTES } from '../../../../shared/voice/voiceWire'
 
 export function isVoiceRoutePath(pathname: string): boolean {
   return pathname === VOICE_TRANSCRIBE_PATH || pathname === VOICE_SPEAK_PATH

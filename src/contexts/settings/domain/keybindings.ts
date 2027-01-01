@@ -36,7 +36,6 @@ export const COMMAND_IDS = [
 
 export type AppCommandId = (typeof APP_COMMAND_IDS)[number]
 export type WorkspaceCanvasCommandId = (typeof WORKSPACE_CANVAS_COMMAND_IDS)[number]
-export type VoiceCommandId = (typeof VOICE_COMMAND_IDS)[number]
 export type CommandId = (typeof COMMAND_IDS)[number]
 
 export type KeyChord = {

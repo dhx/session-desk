@@ -262,7 +262,7 @@ it('checks or names every ID field an agent terminal can send', async () => {
     await import('../../../src/shared/contracts/controlSurface/operations')
   const { sessionGrantAccess } =
     await import('../../../src/app/main/controlSurface/http/sessionGrantAuthorization')
-  const { WORKSPACE_TARGET_KEYS } =
+  const { workspaceTargetKeysForTests } =
     await import('../../../src/app/main/controlSurface/sessionGrantWorkspaceScope')
   type Def = { _zod?: { def?: Record<string, unknown> } }
   const keys = (schema: unknown, out: Set<string>, depth = 0): void => {
@@ -293,7 +293,7 @@ it('checks or names every ID field an agent terminal can send', async () => {
     for (const field of fields) {
       if (
         /(^id|Id)$/.test(field) &&
-        !WORKSPACE_TARGET_KEYS.has(field) &&
+        !workspaceTargetKeysForTests.has(field) &&
         !(field in NOT_WORKSPACE_TARGETS)
       ) {
         unchecked.push(`${op.id}: ${field}`)
