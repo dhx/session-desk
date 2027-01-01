@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react'
 import type { AgentSettings } from '@contexts/settings/domain'
-import { VoiceAssistant } from '@contexts/voice/presentation/renderer'
+import { AppShellVoiceAssistant } from './AppShellVoiceAssistant'
 import type { FloatingMessageState } from '../hooks/useFloatingMessage'
 import type { AgentNotificationTarget } from '../hooks/useAgentStandbyNotifications'
 import { AppMessage } from './AppMessage'
@@ -99,12 +99,7 @@ export function AppShellOverlays({
         onDismiss={dismissNotification}
       />
 
-      <VoiceAssistant
-        settings={agentSettings}
-        onPickBoss={nodeId => {
-          setAgentSettings(prev => ({ ...prev, voice: { ...prev.voice, bossNodeId: nodeId } }))
-        }}
-      />
+      <AppShellVoiceAssistant />
 
       <ControlCenter
         isOpen={isControlCenterOpen}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type JSX } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useState, type JSX } from 'react'
 import { WindowIconButton } from '../shared/WindowCloseButton'
 import { invokeNodeCommand, isNativeWebsiteWindowAvailable } from '../../utils/deskWindowApi'
 import type { WorkspaceDocument } from '../../store/workspaceDocument'
@@ -93,8 +93,12 @@ export function TerminalNodeDeskWindows({
   const refreshShown = useCallback(() => {
     setShownKey(selectShownDeskWindows(readDocument(), nodeId))
   }, [nodeId, readDocument])
-  useEffect(() => {
-    refreshShown()
+  // Before paint: an icon must not appear unmarked first, where a click would show its window twice.
+  useLayoutEffect(() => {
+    // Without desk windows there is no icon to mark, so an ordinary terminal reads no document.
+    if (windows.length > 0) {
+      refreshShown()
+    }
   }, [refreshShown, windows])
   const shown = parseShown(shownKey)
   const [busy, setBusy] = useState<number | null>(null)

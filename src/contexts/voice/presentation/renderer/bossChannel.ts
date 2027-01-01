@@ -10,8 +10,11 @@ export interface VoiceBossAgent {
   workspaceName: string
 }
 
+/** What the app shell hands voice to find the boss agent in. */
+export type VoiceWorkspaces = readonly WorkspaceState[]
+
 /** Agent nodes that can receive voice prompts, in canvas order. */
-export function listVoiceBossAgents(workspaces: readonly WorkspaceState[]): VoiceBossAgent[] {
+export function listVoiceBossAgents(workspaces: VoiceWorkspaces): VoiceBossAgent[] {
   return workspaces.flatMap(workspace =>
     workspace.nodes
       .filter(node => node.data.sessionId && resolveAgentPresentation(node.data).isAgent)
