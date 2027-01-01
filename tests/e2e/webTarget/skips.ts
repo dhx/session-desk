@@ -140,6 +140,14 @@ export const webTargetSkips: WebTargetSkip[] = [
       'Restarts the worker between two app launches; since upstream #523 (one worker owner per profile) the web target meets the stopping owner and the restored terminal stays gated in CI. Passes locally; recorded on the Session Board.',
   },
   {
+    file: 'workspace-canvas.collapsed-cards.spec.ts',
+    title:
+      'every window kind collapses to its card, and only running cards move while motion is allowed',
+    category: 'by-design',
+    reason:
+      'Card motion follows agentWorkingPixelEffectEnabled, which this fork keeps off and shows no setting for (pixel effects off); the still cards are covered by windowCollapsePresentation.spec.tsx.',
+  },
+  {
     file: 'recovery.managed-claude-convergence.spec.ts',
     category: 'by-design',
     reason: WORKSPACE_IN_USER_DATA,

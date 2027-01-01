@@ -36,7 +36,7 @@ test.describe('Worker web canvas file drop', () => {
       .poll(async () => await readTextFile(droppedPath).catch(() => null))
       .toBe('# dropped\n')
 
-    const card = page.locator('.cove-collapsed-window').filter({ hasText: 'notes.md' })
+    const card = page.locator('.cove-collapsed-card').filter({ hasText: 'notes.md' })
     await expect(card).toBeVisible()
     await expect
       .poll(async () => {
@@ -76,7 +76,7 @@ test.describe('Worker web canvas file drop', () => {
     await expect(page.getByTestId('app-message')).toContainText(
       "Folders can't be dropped from a browser — add the folder as a project instead.",
     )
-    await expect(page.locator('.cove-collapsed-window')).toHaveCount(0)
+    await expect(page.locator('.cove-collapsed-card')).toHaveCount(0)
     expect(await readdir(workspacePath)).not.toContain('dropped')
   })
 })

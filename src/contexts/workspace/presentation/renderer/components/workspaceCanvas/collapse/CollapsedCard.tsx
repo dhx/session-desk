@@ -1,4 +1,6 @@
 import { Fragment, useRef, type JSX } from 'react'
+import { Ellipsis, Maximize2, X } from 'lucide-react'
+import { LINE_ICON_STROKE } from '@app/renderer/components/ui/PixelIcon'
 import { IconButton } from '@app/renderer/components/ui/IconButton'
 import { useTranslation } from '@app/renderer/i18n'
 import { useAppState } from '@app/renderer/appStatePort/appStatePort'
@@ -18,26 +20,19 @@ import { useCardPalette } from './card/cardPalette'
 import { usePileImage } from './card/cardPileImage'
 import { useCardMotion } from './card/useCardMotion'
 
-/** Pixel icons for the card toolbar, on the 12px grid of the window chrome. */
-const TOOL_PATHS = {
-  expand: 'M7 1h4v4h-1v-2h-1v1h-1v1h-1v-1h1v-1h1v-1h-2zM4 7h1v1h-1v1h-1v1h2v1h-4v-4h1v2h1v-1h1z',
-  more: 'M1 5h2v2h-2zM5 5h2v2h-2zM9 5h2v2h-2z',
-  close:
-    'M2 2h2v1h1v1h2v-1h1v-1h2v2h-1v1h-1v2h1v1h1v2h-2v-1h-1v-1h-2v1h-1v1h-2v-2h1v-1h1v-2h-1v-1h-1z',
-} as const
+// Session Desk: the plain look draws the card toolbar with line icons, like the window chrome.
+const TOOL_ICONS = { expand: Maximize2, more: Ellipsis, close: X } as const
 
-function ToolIcon({ name }: { name: keyof typeof TOOL_PATHS }): JSX.Element {
+function ToolIcon({ name }: { name: keyof typeof TOOL_ICONS }): JSX.Element {
+  const Icon = TOOL_ICONS[name]
   return (
-    <svg
-      viewBox="0 0 12 12"
-      width="13"
-      height="13"
-      shapeRendering="crispEdges"
-      fill="currentColor"
+    <Icon
+      className="cove-line-icon"
+      size={13}
+      strokeWidth={LINE_ICON_STROKE}
       aria-hidden="true"
-    >
-      <path d={TOOL_PATHS[name]} />
-    </svg>
+      focusable="false"
+    />
   )
 }
 
