@@ -5,12 +5,9 @@ import {
   type ManagedClaudeResumeRead,
 } from './managedClaudeResumeRead'
 import type { AppStateCommittedObservation } from '../../../shared/contracts/managedClaudeLaunch'
-import {
-  createSqliteNodeLineageRepository,
-  insertNodeLineage,
-} from '../../../contexts/workspace/infrastructure/nodeLineage/SqliteNodeLineageRepository'
-import type { NodeLineageRecord } from '../../../contexts/workspace/domain/nodeLineage'
-import type { NodeLineageRepository } from '../../../contexts/workspace/application/nodeLineage/NodeLineageRepository'
+import { createSqliteNodeLineageRepository, insertNodeLineage } from './nodeLineageRepository'
+import type { NodeLineageRecord } from '../../../contexts/workspace/domain'
+import type { NodeLineageRepository } from '../../../contexts/workspace/application'
 import type { TilingLayoutStore } from '../../../shared/tiling/TilingLayoutStore'
 import { createSqliteTilingLayoutStore, type TilingLayoutChange } from './SqliteTilingLayoutStore'
 import { mkdir } from 'node:fs/promises'

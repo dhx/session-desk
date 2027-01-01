@@ -112,13 +112,11 @@ export class LibghosttyVt {
     return terminal
   }
 
-  /** @internal */
   public write(handle: Handle, data: string): void {
     const bytes = encoder.encode(data)
     this.withBytes(bytes, (ptr, len) => this.x.ghostty_terminal_vt_write(handle, ptr, len))
   }
 
-  /** @internal */
   public resize(handle: Handle, cols: number, rows: number): void {
     this.check(
       this.x.ghostty_terminal_resize(handle, cols, rows, CELL_WIDTH_PX, CELL_HEIGHT_PX),
@@ -126,7 +124,6 @@ export class LibghosttyVt {
     )
   }
 
-  /** @internal */
   public getU16(handle: Handle, data: number): number {
     return this.withScratch(2, ptr => {
       this.check(this.x.ghostty_terminal_get(handle, data, ptr), 'terminal_get')
@@ -134,12 +131,10 @@ export class LibghosttyVt {
     })
   }
 
-  /** @internal */
   public cursor(handle: Handle): { x: number; y: number } {
     return { x: this.getU16(handle, DATA_CURSOR_X), y: this.getU16(handle, DATA_CURSOR_Y) }
   }
 
-  /** @internal */
   public isAlternateScreen(handle: Handle): boolean {
     return this.withScratch(4, ptr => {
       this.check(this.x.ghostty_terminal_get(handle, DATA_ACTIVE_SCREEN, ptr), 'terminal_get')
@@ -147,7 +142,6 @@ export class LibghosttyVt {
     })
   }
 
-  /** @internal */
   public title(handle: Handle): string {
     return this.withScratch(8, ptr => {
       const result = this.x.ghostty_terminal_get(handle, DATA_TITLE, ptr)
@@ -162,7 +156,6 @@ export class LibghosttyVt {
     })
   }
 
-  /** @internal */
   public formatVt(handle: Handle, extras: number): string {
     const formatter = this.takeOpaque(slot =>
       this.x.ghostty_formatter_terminal_new(0, slot, handle),
@@ -185,7 +178,7 @@ export class LibghosttyVt {
     }
   }
 
-  /** @internal Copies a terminal, including unfinished VT input, via a snapshot. */
+  /** Copies a terminal, including unfinished VT input, via a snapshot. */
   public clone(handle: Handle): LibghosttyTerminal {
     const snapshot = this.takeAllocated((outPtr, outLen) =>
       this.x.ghostty_snapshot_encode_alloc(handle, 0, outPtr, outLen),
@@ -205,7 +198,6 @@ export class LibghosttyVt {
     })
   }
 
-  /** @internal */
   public free(handle: Handle): void {
     this.x.ghostty_terminal_free(handle)
   }

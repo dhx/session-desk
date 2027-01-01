@@ -4,6 +4,7 @@ import type {
   WorkerEndpointDto,
   WorkerEndpointManagedSshPlatformDto,
 } from '../../../../shared/contracts/dto'
+import { normalizeRootAlias } from '../../../../shared/utils/mountPathScope'
 
 export const TOPOLOGY_FILE_NAME = 'worker-topology.json'
 export const SECRETS_FILE_NAME = 'worker-endpoint-secrets.json'
@@ -51,6 +52,8 @@ export type MountRecord = {
   targetId: string
   rootPath: string
   rootUri: string
+  /** Absent: unknown, or the same as `rootPath`. An older build drops it and it is learned again. */
+  canonicalRootPath?: string
   createdAt: string
   updatedAt: string
 }
@@ -216,6 +219,7 @@ function normalizeMountRecord(value: unknown): MountRecord | null {
 
   const createdAt = normalizeTimestamp(value.createdAt) ?? new Date().toISOString()
   const updatedAt = normalizeTimestamp(value.updatedAt) ?? createdAt
+  const canonicalRootPath = normalizeRootAlias(rootPath, value.canonicalRootPath)
 
   return {
     mountId,
@@ -226,6 +230,7 @@ function normalizeMountRecord(value: unknown): MountRecord | null {
     targetId,
     rootPath,
     rootUri,
+    ...(canonicalRootPath ? { canonicalRootPath } : {}),
     createdAt,
     updatedAt,
   }
@@ -312,6 +317,7 @@ export function toMountDto(record: MountRecord): MountDto {
     targetId: record.targetId,
     rootPath: record.rootPath,
     rootUri: record.rootUri,
+    ...(record.canonicalRootPath ? { canonicalRootPath: record.canonicalRootPath } : {}),
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
   }

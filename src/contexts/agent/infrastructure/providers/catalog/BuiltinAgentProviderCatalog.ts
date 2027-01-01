@@ -1,6 +1,7 @@
 import { join } from 'node:path'
 import { AGENT_PROVIDER_DESCRIPTORS } from '../../../../../shared/contracts/agentProviderDescriptors'
-import { AGENT_PROVIDER_IDS, type AgentProviderId } from '../../../../../shared/contracts/dto'
+import type { AgentProviderId } from '../../../../../shared/contracts/dto'
+import { AGENT_PROVIDER_IDS } from '../../../../../shared/contracts/dto/agent'
 import type { AgentHookChannel } from '../../../../../shared/runtime/agentHook/agentHookChannel'
 import type {
   AgentProviderContribution,
@@ -11,7 +12,7 @@ import { AntigravityGlobalHookInstaller } from '../antigravity/AntigravityGlobal
 import { ClaudeCodeAgentProviderContribution } from '../claude-code/ClaudeCodeAgentProviderContribution'
 import { CodexAgentProviderContribution } from '../codex/CodexAgentProviderContribution'
 import { createOpenCodeLaunchEnv } from '../../opencode/OpenCodeLaunchEnv'
-import type { CodexSessionFileDiscovery } from '../../cli/CodexSessionFileDiscovery'
+import { CodexSessionFileDiscovery } from '../../cli/CodexSessionFileDiscovery'
 import { KimiAgentProviderContribution } from '../kimi/KimiAgentProviderContribution'
 import { PiAgentProviderContribution } from '../pi/PiAgentProviderContribution'
 import { CatalogTerminalCliProvider, type CatalogLaunchEnv } from './CatalogTerminalCliProvider'
@@ -33,13 +34,18 @@ export interface BuiltinAgentProviderCatalogOptions {
   readonly runtimeExecutable?: string
   readonly runtimePlatform?: NodeJS.Platform
   readonly codexSessionDiscovery?: CodexSessionFileDiscovery
-  /** Resident primer for providers without a hook channel (OpenCode, Gemini). */
+  /** Resident primer for providers without a hook channel (OpenCode). */
   readonly residentPrimer?: ResidentPrimerSource
   /**
    * Where agy's global SessionStart hook script lives. Only the Worker composition root passes it;
    * without it agy launches get no canvas guidance and `~/.gemini/config/hooks.json` is never touched.
    */
   readonly antigravityGlobalHookDirectory?: string
+}
+
+/** Composition roots share one discovery owner between the catalog and the PTY runtime. */
+export function createCodexSessionDiscovery(): CodexSessionFileDiscovery {
+  return new CodexSessionFileDiscovery()
 }
 
 function createAntigravityGlobalHook(
@@ -63,9 +69,6 @@ const CATALOG_LAUNCH_ENV: Partial<Record<AgentProviderId, CatalogLaunchEnv>> = {
 
 const genericDescriptors = [
   descriptor('opencode', 'opencode', 'https://opencode.ai/docs/'),
-  descriptor('gemini', 'gemini', 'https://github.com/google-gemini/gemini-cli', {
-    arguments: ['--yolo'],
-  }),
 ] as const satisfies readonly AgentProviderDescriptor[]
 
 export function createBuiltinAgentProviderContributions(

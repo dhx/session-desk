@@ -5,11 +5,8 @@ import {
   readJsonBody,
   sendJson,
 } from '../../../../app/main/controlSurface/http/httpJson'
-import {
-  VOICE_LANGUAGES,
-  type AppErrorCode,
-  type VoiceLanguage,
-} from '../../../../shared/contracts/dto'
+import { type AppErrorCode, type VoiceLanguage } from '../../../../shared/contracts/dto'
+import { VOICE_LANGUAGES } from '../../../../shared/contracts/dto/voice'
 import { createAppErrorDescriptor } from '../../../../shared/errors/appError'
 import { encodeSpeechFrame } from '../../../../shared/voice/voiceWire'
 import { VoiceMissingError, VoiceModelsMissingError } from '../../application/VoiceEngine'

@@ -3,7 +3,7 @@ export {
   resolveAgentExecutablePathOverride,
   resolveAgentLaunchEnv,
 } from './agentSettings'
-export type { AgentSettings } from './agentSettings'
+export type { AgentSettings, StandardWindowSizeBucket } from './agentSettings'
 export { formatKeyChord, isModifierCode, resolveCommandKeybinding } from './keybindings'
 export type { KeyChord } from './keybindings'
 export { isPluginContributionEnabled } from './pluginSettings'
@@ -16,3 +16,7 @@ export {
   normalizeAgentWorkerAccess,
 } from './agentControlLevel'
 export type { AgentControlLevel } from './agentControlLevel'
+export {
+  DEFAULT_WEBSITE_WINDOW_POLICY,
+  normalizeWebsiteWindowPolicy,
+} from './websiteWindowSettings'

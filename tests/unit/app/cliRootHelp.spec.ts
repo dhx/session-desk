@@ -129,7 +129,8 @@ it('keeps the default lookup-narrowing option text short', () => {
 })
 
 const LEAF_HELP_MEAN_BEFORE = 1_553
-const LEAF_HELP_MEAN = 809
+// Session Desk: 809 upstream; the fork's operations make the api help a little longer.
+const LEAF_HELP_MEAN = 811
 
 it('keeps the mean leaf help smaller than before the diet and ratchets it down', () => {
   const total = commands.reduce((sum, command) => sum + help(commands, command.path).length, 0)

@@ -1,18 +1,11 @@
 import type { PluginInstallationManager } from '@contexts/plugins/application'
-import { pluginRecord, pluginString } from '@contexts/plugins/domain'
 import { normalizePluginNodeHeaderState } from '@contexts/plugins/domain'
 import { normalizePersistedAppState } from '../../../../platform/persistence/sqlite/normalize'
 import type { PersistenceStore } from '../../../../platform/persistence/sqlite/PersistenceStore'
 import { createAppError } from '../../../../shared/errors/appError'
 import type { ControlSurface } from '../controlSurface'
-
-const FIELDS = [
-  'pluginId',
-  'buttonId',
-  'projectId',
-  'expectedRevision',
-  'expectedRuntimeGeneration',
-]
+import { registerOperation } from '../registerOperation'
+import { pluginNodeHeaderStateOperation } from '../../../../shared/contracts/controlSurface/operations/domains/pluginNodeHeader'
 
 /** Asks a plugin which windows of a project its header button links, and where to. */
 export function registerPluginNodeHeaderHandlers(
@@ -23,24 +16,8 @@ export function registerPluginNodeHeaderHandlers(
     const reason = (cause instanceof Error ? cause.message : String(cause)).slice(0, 2000)
     throw createAppError('plugin.operation_failed', { params: { reason }, debugMessage: reason })
   }
-  control.register('plugin.nodeHeader.state', {
-    kind: 'query',
-    validate: value => {
-      const raw = pluginRecord(value)
-      if (Object.keys(raw).some(key => !FIELDS.includes(key))) {
-        throw new Error('Invalid plugin window header request.')
-      }
-      if (!Number.isSafeInteger(raw.expectedRuntimeGeneration)) {
-        throw new Error('Plugin generation is required.')
-      }
-      return {
-        pluginId: pluginString(raw.pluginId, 'id', 80),
-        buttonId: pluginString(raw.buttonId, 'buttonId', 80),
-        projectId: pluginString(raw.projectId, 'projectId', 200),
-        expectedRevision: pluginString(raw.expectedRevision, 'revision', 200),
-        expectedRuntimeGeneration: raw.expectedRuntimeGeneration as number,
-      }
-    },
+  // The schema (pluginNodeHeaderStateOperation) trims the fields and names the one it refuses.
+  registerOperation(control, pluginNodeHeaderStateOperation, {
     handle: async (_ctx, input) => {
       try {
         const current = async () => {

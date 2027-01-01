@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { describe, it, expect, vi } from 'vitest'
 import { registerNodeControlHandlers } from '../../../src/app/main/controlSurface/handlers/nodeControlHandlers'
 import { registerOperationIntrospectionHandlers } from '../../../src/app/main/controlSurface/handlers/operationIntrospectionHandlers'
@@ -8,6 +9,7 @@ import {
 } from '../../../src/contexts/workspace/presentation/renderer/utils/managedClaudeLifecycle'
 import { createAppError } from '../../../src/shared/errors/appError'
 import { compatibilityFixture, context } from './managedClaudeLaunchCompatibility.helpers'
+import '@app/renderer/shell/store/useAppStore'
 const node = {
   id: 'agent',
   data: { kind: 'agent', sessionId: 'live', agent: { provider: 'claude-code' } },

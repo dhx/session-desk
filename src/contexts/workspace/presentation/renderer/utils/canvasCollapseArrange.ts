@@ -15,9 +15,16 @@ import {
 import {
   canRestoreCollapsedArrangement,
   createCollapseArrangeSnapshot,
+  isSameLength,
+  type CollapseArrangement,
   type CollapseArrangeSnapshot,
 } from './canvasCollapseArrange.snapshot'
 import { SPACE_FRAME_MIN_WIDTH } from './spaceLayout'
+import {
+  CARD_BLOCK_GAP_PX,
+  orderCardsInBlock,
+  resolveCardBlockShape,
+} from '@contexts/workspace/domain/workspaceArrange/workspaceArrange.cardBlocks'
 export {
   canRestoreCollapsedArrangement,
   type CollapseArrangeSnapshot,
@@ -25,20 +32,21 @@ export {
 
 const PADDING = 24
 const GAP = 16
+const CARD_GAP = CARD_BLOCK_GAP_PX
 
-interface Arrangement {
-  nodes: Node<TerminalNodeData>[]
-  spaces: WorkspaceSpaceState[]
-  state: CanvasCollapseState
-}
-
-/** Arrange display cards while retaining runtime sizes and each node's Space owner. */
+/**
+ * Arrange display cards while retaining runtime sizes and each node's Space owner. `previous` is
+ * the undo entry the Space already has: while it can still be restored, the new entry goes back to
+ * the same layout, the one from before the first press. An entry that cannot be restored any more
+ * is older than a change of the layout, so the new entry starts from the layout as it is.
+ */
 export function planCollapsedArrangement(
   spaceId: string,
   nodes: Node<TerminalNodeData>[],
   spaces: WorkspaceSpaceState[],
   collapse: CanvasCollapseState,
-): (Arrangement & { snapshot: CollapseArrangeSnapshot }) | null {
+  previous?: CollapseArrangeSnapshot,
+): (CollapseArrangement & { snapshot: CollapseArrangeSnapshot }) | null {
   if (!spaces.find(space => space.id === spaceId)?.rect) {
     return null
   }
@@ -70,23 +78,13 @@ export function planCollapsedArrangement(
         const frame = rects.get(child.id)
         return frame ? [frame] : []
       })
-    const members = nodes.filter(node => ownerByNodeId.get(node.id) === space.id)
+    // The Space's windows all become cards: one block, shaped and ordered as an arrange does.
+    const members = orderCardsInBlock(nodes.filter(node => ownerByNodeId.get(node.id) === space.id))
     const cardWidth = members.length ? getCollapsedNodeSize().width : 0
-    const availableWidth = Math.max(
-      rect.width,
-      cardWidth ? cardWidth + PADDING * 2 : 0,
-      ...children.map(child => child.x + child.width + 12 - rect.x),
-    )
-    const columns = Math.max(
-      1,
-      Math.min(
-        members.length,
-        Math.floor((availableWidth - PADDING * 2 + GAP) / (cardWidth + GAP)),
-      ),
-    )
+    const columns = Math.max(1, resolveCardBlockShape(members.length, 0).columns)
     const width = Math.max(
       SPACE_FRAME_MIN_WIDTH,
-      members.length ? columns * cardWidth + (columns - 1) * GAP + PADDING * 2 : 0,
+      members.length ? columns * cardWidth + (columns - 1) * CARD_GAP + PADDING * 2 : 0,
       ...children.map(child => child.x + child.width + 12 - rect.x),
     )
     let y = Math.max(rect.y + PADDING, ...children.map(child => child.y + child.height + GAP))
@@ -98,13 +96,13 @@ export function planCollapsedArrangement(
       const row = members.slice(offset, offset + columns)
       row.forEach((node, column) =>
         positions.set(node.id, {
-          x: rect.x + PADDING + column * (cardWidth + GAP),
+          x: rect.x + PADDING + column * (cardWidth + CARD_GAP),
           y,
         }),
       )
       const rowHeight = getCollapsedNodeSize().height
       bottom = Math.max(bottom, y + rowHeight + PADDING)
-      y += rowHeight + GAP
+      y += rowHeight + CARD_GAP
     }
     rects.set(space.id, { ...rect, width, height: bottom - rect.y })
   }
@@ -123,7 +121,11 @@ export function planCollapsedArrangement(
   )
   const nextState = { collapsedNodeIds, collapsedSpaceIds }
   if (
-    nextNodes.every((node, index) => node === nodes[index]) &&
+    nextNodes.every(
+      ({ position }, index) =>
+        isSameLength(position.x, nodes[index].position.x) &&
+        isSameLength(position.y, nodes[index].position.y),
+    ) &&
     nextSpaces.every((space, index) => space === spaces[index]) &&
     [...ids].every(id => collapse.collapsedNodeIds[id]) &&
     ![...descendants].some(id => collapse.collapsedSpaceIds[id])
@@ -136,11 +138,11 @@ export function planCollapsedArrangement(
     state: nextState,
     snapshot: createCollapseArrangeSnapshot({
       spaceId,
-      nodes,
-      spaces,
+      before: previous
+        ? restoreCollapsedArrangement(previous, nodes, spaces, collapse)
+        : { nodes, spaces, state: collapse },
       nextNodes,
       nextSpaces,
-      collapse,
       nextState,
       ids,
       descendants,
@@ -154,7 +156,7 @@ export function restoreCollapsedArrangement(
   nodes: Node<TerminalNodeData>[],
   spaces: WorkspaceSpaceState[],
   state: CanvasCollapseState,
-): Arrangement {
+): CollapseArrangement {
   if (!canRestoreCollapsedArrangement(snapshot, nodes, spaces, state)) {
     return { nodes, spaces, state }
   }
@@ -210,6 +212,25 @@ export function restoreCollapsedArrangement(
   }
 }
 
+/**
+ * The Spaces with the frames of `ids` (and nothing else) grown to hold their display contents:
+ * windows and cards with the arrange padding, child Spaces with 12px. Spaces that already hold
+ * theirs are returned as they were.
+ */
+export function fitSpaceFrames(
+  spaces: WorkspaceSpaceState[],
+  nodes: Node<TerminalNodeData>[],
+  ids: Set<string>,
+  collapsedNodeIds: CanvasCollapseState['collapsedNodeIds'],
+): WorkspaceSpaceState[] {
+  const rects = new Map(
+    spaces.flatMap(space => (space.rect ? [[space.id, { ...space.rect }] as const] : [])),
+  )
+  fitFrames(spaces, nodes, rects, ids, collapsedNodeIds)
+  const next = withFrames(spaces, rects, ids)
+  return next.every((space, index) => space === spaces[index]) ? spaces : next
+}
+
 function deepestFirst(spaces: WorkspaceSpaceState[], ids: Set<string>): WorkspaceSpaceState[] {
   return spaces
     .filter(space => ids.has(space.id))
@@ -220,6 +241,15 @@ function deepestFirst(spaces: WorkspaceSpaceState[], ids: Set<string>): Workspac
     )
 }
 
+function isSameRect(left: WorkspaceSpaceRect, right: WorkspaceSpaceRect): boolean {
+  return (
+    isSameLength(left.x, right.x) &&
+    isSameLength(left.y, right.y) &&
+    isSameLength(left.width, right.width) &&
+    isSameLength(left.height, right.height)
+  )
+}
+
 function withFrames(
   spaces: WorkspaceSpaceState[],
   rects: Map<string, WorkspaceSpaceRect>,
@@ -227,13 +257,7 @@ function withFrames(
 ) {
   return spaces.map(space => {
     const rect = ids.has(space.id) ? rects.get(space.id) : undefined
-    return rect &&
-      (rect.x !== space.rect?.x ||
-        rect.y !== space.rect?.y ||
-        rect.width !== space.rect?.width ||
-        rect.height !== space.rect?.height)
-      ? { ...space, rect }
-      : space
+    return rect && space.rect && !isSameRect(rect, space.rect) ? { ...space, rect } : space
   })
 }
 

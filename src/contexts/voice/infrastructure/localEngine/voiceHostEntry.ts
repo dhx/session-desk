@@ -2,6 +2,10 @@ import { setPriority } from 'node:os'
 import process from 'node:process'
 import { createVoiceHostHandler } from './voiceHostHandler'
 import { loadVoiceModels } from './voiceHostModels'
+import { surviveLostOutputReader } from '../../../../shared/runtime/lostOutputReader'
+
+// The worker that reads this host's output can go away before the host does.
+surviveLostOutputReader()
 
 // Entry of the voice host, forked by the worker's LocalVoiceEngine with `serialization: 'advanced'`
 // so Float32Array audio crosses the IPC channel as is.

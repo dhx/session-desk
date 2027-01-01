@@ -13,12 +13,12 @@ import {
   type NormalizedPersistedAppState,
 } from '../../../../platform/persistence/sqlite/normalize'
 import {
-  AGENT_PROVIDER_IDS,
   type AgentLaunchMode,
   type AgentProviderId,
   type LaunchAgentSessionInMountInput,
   type LaunchAgentSessionInput,
 } from '../../../../shared/contracts/dto'
+import { AGENT_PROVIDER_IDS } from '../../../../shared/contracts/dto/agent'
 
 export interface TransportLaunchOverrides {
   /** `null` means "use the executable from the settings". */

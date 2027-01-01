@@ -40,10 +40,69 @@ not authorization; existing transport and handler authority checks remain in for
 The read-scope schema query `system.operation.describe` accepts `{ id: string }` and returns
 that metadata plus `inputSchema` and `errors`. Schema inputs use
 `z.toJSONSchema(op.input, { io: 'input', unrepresentable: 'throw' })`, computed lazily and
-cached by id within the runtime. Legacy operations return `inputSchema: null` and `errors: []`;
-schema errors are the registry's declared non-common codes, not an exhaustive transport-error
-catalog. Unknown or unregistered ids return `common.invalid_input` with a diagnostic message.
+cached by id within the runtime. Every operation has a schema; the schema of one that takes no
+input accepts any payload and says so in its `description`. `errors` are the registry's declared
+non-common codes, not an exhaustive transport-error catalog. Unknown or unregistered ids return
+`common.invalid_input` with a diagnostic message.
 The actual handler map owns availability; the schema cache is derived, non-durable state.
+
+A request that the schema refuses is answered with one issue per wrong field:
+`error.details.issues[]` holds `path`, `code`, `message` and what the field takes (`expected`,
+`values`, `allowedKeys`), and `error.debugMessage` lists the first three. Issues never hold the
+refused value. An unknown key comes alone, with the closest allowed key, because a misspelled key also
+leaves the right one missing. The CLI checks payloads with the same function
+(`operations/inputIssues.ts`). The code is `common.invalid_input` unless the operation declares
+`invalidInputCode`: older callers branch on `plugin.operation_failed`, `common.unavailable` or
+`worker.unavailable` for some operations, so a new operation should not declare one.
+
+A handler answers a known failure with an application error. For any other exception the caller gets
+the handler's default code, and `invoke` writes one `[opencove] unexpected operation error` line to
+stderr with the operation id, that code and the error's name, `code`, `errno` and `syscall`. The line
+never holds the message or the payload: either can carry paths, prompts or credentials. The abort of a
+request whose caller left is no failure and writes none. A managed SSH Worker keeps the line in
+`managed-worker.log`; the local Worker's line only reaches the stderr of Desktop, so an issue report
+does not hold it.
+
+Desktop main, the Worker and the PTY host outlive the reader of their output, so each calls
+`surviveLostOutputReader()` at its start. Node reports a failed write to stdout or stderr as an
+`error` event, which no `try/catch` sees and which ends a process that does not listen to it.
+
+### File Content In Answers
+
+`filesystem.readFileBytes` and `filesystem.readFileBytesInMount` are the only operations whose result
+holds raw bytes (`FILE_BYTES_OPERATIONS` in `shared/contracts/controlSurface/fileContent.ts`). JSON has
+no bytes, so a transport encodes them (#999):
+
+- A caller that sends `clientFeatures: { fileContentV1: true }` gets `{ "bytes": { "base64": "…" } }`. The
+  Worker writes it in slices, so it neither holds the text of the whole file nor stops its terminals
+  meanwhile. Home, Desktop, the Web client and the CLI ask for it and hand on a `Uint8Array`.
+- Any other caller gets the earlier form, one key per byte (`{ "bytes": { "0": 137, "1": 80 } }`): about
+  13 times the file, and above about 36 MB more text than the runtime can build (compatibility path
+  `file-content-without-feature`). `opencove api call` prints this form whatever crossed the line.
+- A file above 256 MiB is refused before it is read: `filesystem.read_file_bytes_failed` with
+  `params.reason: "too_large"`.
+
+A handler returns a `Uint8Array` and never encodes it. `registerOperation` refuses, by type, a result that
+holds bytes when its operation is not listed; a result typed `unknown` is not seen by that check. An input
+cannot hold bytes, because they have no JSON Schema.
+
+**Time limit.** One Worker waits 15 s for another, and so does Desktop Main for its Worker. The limit covers
+the whole request, except for the reads of file content (the two above, `filesystem.readFileText` and
+`filesystem.readFileTextInMount`): there it counts from the last data that arrived, because the size of the
+file decides how long the answer takes. A Worker that sends nothing is reported after the same 15 s. Between
+the first caller and the Worker that has the file stands Home: while the file arrives there, it writes a
+blank before its own answer about once a second, for callers that send `fileContentV1: true`. JSON
+ignores the blanks. A read in a mount ends when its caller leaves, and so does its request to the other
+Worker.
+
+**Errors.** A file, Git or GitHub operation in a mount whose Worker did not answer in time fails with
+`worker.request_timeout`: `details.reason: "read_timeout"` for a query, `details.outcome: "unknown"` for a
+command, which may have been applied. `worker.unavailable` stays the code of a Worker that cannot be
+reached, and of terminal, session and endpoint operations for both cases, because their callers decide on
+it. Desktop Main starts its own 15 s before Home starts its, so in the Desktop window Main speaks first: a
+query gets the same new code, and a command stays a `RendererTransportError`, which has no code because
+nothing proves what became of it, and asks to check. `details.outcome: "unknown"` reaches the Web client and
+the CLI.
 
 ### Runtime And Listener Lifecycle
 
@@ -266,22 +325,28 @@ Current code has some handlers that directly orchestrate persistence/topology be
 1. Identify the state owner and durable truth; implement side effects in the existing usecase/owner.
 2. Add one definition in `shared/contracts/controlSurface/operations/domains/<prefix>.ts` and include
    it in `registry.ts`. Declare `id`, `kind`, `scope`, `availability`, a short summary and non-common
-   error codes. Unmigrated operations explicitly use `defineLegacyOperation`.
+   error codes. An operation without input uses `noInput`.
 3. Use two stages: `input` describes only wire shape and must pass
    `z.toJSONSchema(input, { io: 'input', unrepresentable: 'throw' })`. Do not use refine, transform,
    superRefine, preprocess or custom types. Pure `normalize` owns trimming, defaults, truncation,
    cross-field rules, enum fallbacks and URI checks; reject with `common.invalid_input`.
-   Preserve the legacy accept-domain, including permissive fields, until a versioned change.
-4. Register schema operations through Main's `registerOperation`; retain handler authorization,
+   What an operation accepts, including its permissive fields, only changes in a versioned change.
+4. Register schema operations through Main's `registerOperation` with a result of plain JSON values
+   (for bytes see [File Content In Answers](#file-content-in-answers)); retain handler authorization,
    lifecycle fences and default error codes. Registry metadata does not grant authorization.
-5. Add strict export, frozen-oracle parity and real composition registration tests before adding
-   CLI/IPC/Web mappings. Output schemas are outside this migration.
+5. Add strict export and real composition registration tests before adding CLI/IPC/Web mappings, and
+   valid payloads for the operation to `operationInputContract.cases.ts`. The contract test changes one
+   field at a time and records what the operation accepts, the normalized value and the refusal code in
+   `__snapshots__/operationInputs/<domain>.txt`; a changed line there is a changed contract. It also
+   requires every schema refusal to name the changed field, and fails for a new operation without a
+   case. Output schemas are outside the registry.
 
 Renderer / Preload layers may only `import type` from operations and must not import `zod` at
 runtime. `architecture.rendererNoOperationRuntime` enforces this boundary, including subpaths.
 
 ## Verification Anchors
 
+- `tests/contract/controlSurface/operationInputContract.spec.ts`
 - `tests/contract/controlSurface/controlSurfaceHttpServer.managedSshOperations.spec.ts`
 - `tests/unit/contexts/managedSshEndpointOperationOwner.spec.ts`
 - `tests/unit/contexts/endpointOverviewProjectionOwner.spec.ts`
@@ -420,10 +485,10 @@ process error payloads remain private for every caller.
 Provider planners own argv safety for every caller: Codex uses `--`; Claude Code uses `--`
 plus exact root-command/alias refusal and refuses dash-prefixed prompts (raw flag readers bypass parsing).
 Pi refuses its package/config command names and leading `-`/`@`; it creates no prompt files.
-OpenCode/Gemini use typed string options (attached for leading dashes); Kimi retains its required string value and full-access gate.
+OpenCode uses typed string options (attached for leading dashes); Kimi retains its required string value and full-access gate.
 Accepted text is trimmed only at the edges; resume never replays it. UI preflight precedes task status changes and session replacement; Main enforces the same pure policy.
 Grant launches and deliveries reject provider command prefixes, exit aliases, all `@` references and Codex `$name` skill mentions, including inline, quoted, escaped and linked candidates.
-Claude Code prefixes are ! / # &, Codex/OpenCode/Pi/Gemini ! /, and Kimi /; surrounding provider whitespace is inspected without rewriting the message.
+Claude Code prefixes are ! / # &, Codex/OpenCode/Pi ! /, and Kimi /; surrounding provider whitespace is inspected without rewriting the message.
 Refusals occur before spawn/input/delivery records and retain editable text. UI callers keep composer semantics after argv admission.
 These checks are not a live-composer literal guarantee: existing drafts, Claude bash mode and user-installed Pi input handlers are separate delivery-safety work (S1e).
 See [initial prompt behavior](../agent/INITIAL_PROMPTS.md) for compatibility limits and recovery guidance.
@@ -441,12 +506,14 @@ suggests a broader credential. Invalid or revoked credentials return 401. `detai
 | `operationClass` | Its class (on `operation_denied`) |
 | `requires` | Who can do it instead (on `operation_denied`): `operator_level` (a `configure` or `human` operation at `collaborator`), `person` (an `admin` operation of neither class, or an unregistered one), `opencove` (`internal` or unknown) |
 | `field` | The refused field (on `field_denied`) |
-| `message` | `<id> is not available to agent terminals: <reason>. Nothing was changed.` |
+| `message` | `<id> is not available to agent terminals: <reason>. Nothing was changed.` (`OpenCove terminals` when the caller is not positively running an agent, such as a person's plain shell) |
 
 A `configure` or `human` refusal says the operation needs the Operator agent control level and that
 a person can turn it on in Settings → Agent → Permissions → Agent control. When the person already chose
 Operator but the caller is out of scope (plain terminal, delegated or standalone session), it says
-the level applies only to an agent running on a canvas this Worker owns.
+the level applies only to an agent running on a canvas this Worker owns; a plain terminal is told
+that it stays at Collaborator and that a person can do it in OpenCove or with their own CLI outside
+OpenCove terminals.
 
 `system.whoami` returns the actual tier and identity, never credentials. For grant callers it adds
 `controlLevel` (the effective level for this caller and request) and `controlLevelSetting` (the
@@ -494,6 +561,15 @@ PTY wrapper reserves a hashed credential before spawn and activates it only afte
 registration. Pending/failed reservations cannot authenticate. Exit, kill and shutdown revoke grants
 and close associated streams. `SessionRegistrationOwner` fences exit-before-registration and late
 spawn completion after shutdown. The token exists in plaintext only in the temporary spawn environment.
+
+A process can end before its spawn is registered: a busy Worker handles the PTY host's answer, output
+and exit in one turn. Registration then rejects the session and installs no state for it, and the
+caller gets `terminal.spawn_failed`. A caller that reads a session's result declares
+`clientFeatures: { completedSpawnV1: true }`: the spawn operation answers with the ended session, whose
+output and exit code the hub already holds, and passes the declaration on to a remote Worker. A Worker
+that does not know the feature answers `terminal.spawn_failed`. Plugin operations declare it, so a
+command that ends at once is a completed job (#947); `node.create` declares it for
+terminals, so such a command leaves an exited terminal node instead of "nothing was created".
 
 Canvas spawn identity comes from Worker workspace records or an authenticated new-node reservation.
 `node.create` allocates its ID before launching and uses the same ID when committing the node. Trusted

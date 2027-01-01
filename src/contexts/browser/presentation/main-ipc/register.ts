@@ -16,14 +16,16 @@ import type {
   UpsertBrowserBookmarkInput,
 } from '../../../../shared/contracts/dto'
 import type { IpcRegistrationDisposable } from '../../../../app/main/ipc/types'
-import { registerHandledIpc } from '../../../../app/main/ipc/handle'
+import { registerHandledIpc } from '../../../../platform/ipc/registerHandledIpc'
 import type { BrowserProfileStore } from '../../infrastructure/main/BrowserProfileStore'
-import {
-  cancelWebsiteWindowDownloadAcrossManagers,
-  respondWebsiteWindowPermissionAcrossManagers,
-} from '../../../../app/main/websiteWindow/websiteWindowManagerRegistry'
 
 type StoreResolver = () => Promise<BrowserProfileStore>
+
+// Open website windows are owned by the main composition root, which supplies these operations.
+export interface BrowserWebsiteWindowControls {
+  cancelDownload: (downloadId: string) => void
+  respondPermission: (response: RespondBrowserPermissionInput) => void
+}
 
 function registerBrowserProfileHandler<TResult>(
   channel: IpcChannel,
@@ -59,8 +61,29 @@ function normalizeIdPayload(payload: BrowserDownloadIdInput): BrowserDownloadIdI
   return { id: payload.id.trim() }
 }
 
+function normalizePermissionResponse(
+  payload: RespondBrowserPermissionInput,
+): RespondBrowserPermissionInput {
+  if (
+    !payload ||
+    typeof payload.promptId !== 'string' ||
+    payload.promptId.trim().length === 0 ||
+    (payload.decision !== 'allow' && payload.decision !== 'deny') ||
+    typeof payload.remember !== 'boolean'
+  ) {
+    throw new Error('Invalid permission response')
+  }
+
+  return {
+    promptId: payload.promptId.trim(),
+    decision: payload.decision,
+    remember: payload.remember,
+  }
+}
+
 export function registerBrowserProfileIpcHandlers(
   getStore: StoreResolver,
+  websiteWindows: BrowserWebsiteWindowControls,
 ): IpcRegistrationDisposable {
   registerBrowserProfileHandler(IPC_CHANNELS.browserProfileGetHomepage, async payload => {
     const store = await getStore()
@@ -144,7 +167,7 @@ export function registerBrowserProfileIpcHandlers(
 
   registerBrowserProfileHandler(IPC_CHANNELS.browserProfileCancelDownload, payload => {
     const input = normalizeIdPayload(payload as BrowserDownloadIdInput)
-    cancelWebsiteWindowDownloadAcrossManagers(input.id)
+    websiteWindows.cancelDownload(input.id)
   })
 
   registerBrowserProfileHandler(IPC_CHANNELS.browserProfileShowDownload, async payload => {
@@ -157,15 +180,9 @@ export function registerBrowserProfileIpcHandlers(
   })
 
   registerBrowserProfileHandler(IPC_CHANNELS.browserProfileRespondPermission, payload => {
-    const input = payload as RespondBrowserPermissionInput
-    if (
-      !input ||
-      typeof input.requestId !== 'string' ||
-      (input.decision !== 'allow' && input.decision !== 'deny')
-    ) {
-      throw new Error('Invalid permission response')
-    }
-    respondWebsiteWindowPermissionAcrossManagers(input)
+    websiteWindows.respondPermission(
+      normalizePermissionResponse(payload as RespondBrowserPermissionInput),
+    )
   })
 
   return {

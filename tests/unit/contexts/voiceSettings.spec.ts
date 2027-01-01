@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_AGENT_SETTINGS,
-  isNormalizedAgentSettings,
   normalizeAgentSettings,
 } from '../../../src/contexts/settings/domain/agentSettings'
 import {
@@ -61,8 +60,6 @@ describe('agent settings voice field', () => {
     const { voice: _voice, ...legacy } = DEFAULT_AGENT_SETTINGS
     const normalized = normalizeAgentSettings(legacy)
     expect(normalized.voice).toEqual(DEFAULT_VOICE_SETTINGS)
-    expect(isNormalizedAgentSettings(legacy)).toBe(false)
-    expect(isNormalizedAgentSettings(normalized)).toBe(true)
   })
 
   it('round-trips user voice choices', () => {

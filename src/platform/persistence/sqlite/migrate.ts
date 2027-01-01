@@ -1,4 +1,4 @@
-import { ensureNodeLineageSchema } from '../../../contexts/workspace/infrastructure/nodeLineage/SqliteNodeLineageRepository'
+import { ensureNodeLineageSchema } from './nodeLineageRepository'
 import { ensureTilingLayoutSchema } from './SqliteTilingLayoutStore'
 import type Database from 'better-sqlite3'
 import { ensureManagedClaudeResumeSchema } from './managedClaudeResumeSchema'

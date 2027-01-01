@@ -8,7 +8,7 @@ import {
   createWorkerVoiceRuntime,
   type WorkerVoiceRuntime,
 } from '../../../../contexts/voice/presentation/worker/createWorkerVoiceRuntime'
-import { resolveCanvasImageStoreDir } from '../../../../contexts/workspace/infrastructure'
+import { resolveCanvasImageStoreDir } from '../../../../contexts/workspace/infrastructure/canvasImages/canvasImageStore'
 import {
   handleVoiceRoute,
   hasVoiceCsrfHeader,

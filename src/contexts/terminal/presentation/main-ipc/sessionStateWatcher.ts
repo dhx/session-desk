@@ -7,7 +7,7 @@ import {
   captureSessionStateObservation,
   reportSessionStateWatcherFailure,
 } from './sessionStateWatcherPublisher'
-import type { AgentSessionDiscovery } from '../../../agent/application/ports/AgentSessionDiscovery'
+import type { AgentSessionDiscovery, AgentSessionObservation } from '../../../agent/application'
 import type {
   SessionStateWatcherStartInput,
   OwnedSessionStateWatcherInput,
@@ -17,17 +17,13 @@ import type {
   TerminalSessionMetadataEvent,
   TerminalSessionStateEvent,
 } from '../../../../shared/contracts/dto'
-import {
-  captureGeminiSessionDiscoveryCursor,
-  type GeminiSessionDiscoveryCursor,
-} from '../../../agent/infrastructure/cli/AgentSessionLocatorProviders'
-import { OpenCodeSessionStateWatcher } from '../../../agent/infrastructure/watchers/OpenCodeSessionStateWatcher'
-import { resolveSessionFilePath } from '../../../agent/infrastructure/watchers/SessionFileResolver'
 import { resolveDiscoveredSessionId } from './sessionStateWatcherDiscovery'
 import { shouldBroadcastOptimisticWorkingFromInteraction } from './sessionStateWatcherInteraction'
-import { resolveSessionStateWatcherRetryDelay } from './sessionStateWatcherShared'
 import {
-  createSessionFileStateWatcher,
+  logSessionStateWatcherDiagnostics,
+  resolveSessionStateWatcherRetryDelay,
+} from './sessionStateWatcherShared'
+import {
   resolveProgramStatusApp,
   resolveSessionStateObservationKind,
 } from './sessionStateWatcherProvider'
@@ -53,7 +49,9 @@ export function createSessionStateWatcherController({
   onClaudeTranscript,
   onMetadata,
   sessionDiscovery,
+  sessionObservation,
 }: {
+  sessionObservation: AgentSessionObservation
   sendToAllWindows: SendToAllWindows
   reportIssue: (message: string) => void
   onState?: (event: TerminalSessionStateEvent) => void
@@ -77,9 +75,6 @@ export function createSessionStateWatcherController({
   const stateWatcherRetryTimerBySession = new Map<string, NodeJS.Timeout>()
   const stateWatcherStartingSessionIds = new Set<string>()
   const stateWatcherLastBroadcastResumeSessionIdBySession = new Map<string, string>()
-  const geminiDiscoveryCursorBySession = new Map<string, GeminiSessionDiscoveryCursor>()
-  const geminiDiscoveryCursorPendingSessionIds = new Set<string>()
-  const stateWatcherPendingImmediateRetryBySession = new Set<string>()
 
   const bumpStateWatcherVersion = (sessionId: string): number => {
     const next = (stateWatcherVersionBySession.get(sessionId) ?? 0) + 1
@@ -119,9 +114,6 @@ export function createSessionStateWatcherController({
       stateWatcherResolvedResumeSessionIdBySession.delete(sessionId)
       stateWatcherRetryCountBySession.delete(sessionId)
       stateWatcherLastBroadcastResumeSessionIdBySession.delete(sessionId)
-      geminiDiscoveryCursorBySession.delete(sessionId)
-      geminiDiscoveryCursorPendingSessionIds.delete(sessionId)
-      stateWatcherPendingImmediateRetryBySession.delete(sessionId)
     }
   }
 
@@ -240,11 +232,10 @@ export function createSessionStateWatcherController({
         : (input.resumeSessionId ??
           stateWatcherResolvedResumeSessionIdBySession.get(sessionId) ??
           (await resolveDiscoveredSessionId({
-            sessionId,
             input,
             startedAtHints,
-            geminiDiscoveryCursorBySession,
             locateTimeoutMs: SESSION_STATE_WATCHER_LOCATE_TIMEOUT_MS,
+            observation: sessionObservation,
           })))
 
       if (!isCurrent()) {
@@ -255,12 +246,6 @@ export function createSessionStateWatcherController({
         observation.bind(resolvedSessionId)
       }
       if (!resolvedSessionId) {
-        if (stateWatcherPendingImmediateRetryBySession.delete(sessionId)) {
-          stateWatcherRetryCountBySession.set(sessionId, 0)
-          scheduleSessionStateWatcherAttempt(sessionId, watcherVersion, 0)
-          return
-        }
-
         scheduleRetry(sessionId, watcherVersion)
         return
       }
@@ -274,7 +259,7 @@ export function createSessionStateWatcherController({
           return
         }
 
-        const watcher = new OpenCodeSessionStateWatcher({
+        const watcher = sessionObservation.createProviderApiWatcher({
           sessionId,
           opencodeSessionId: resolvedSessionId,
           baseUrl: input.opencodeBaseUrl,
@@ -298,7 +283,7 @@ export function createSessionStateWatcherController({
 
       const sessionFilePath =
         discovered?.filePath ??
-        (await resolveSessionFilePath({
+        (await sessionObservation.resolveSessionFilePath({
           provider: input.provider,
           cwd: input.cwd,
           sessionId: resolvedSessionId,
@@ -311,17 +296,11 @@ export function createSessionStateWatcherController({
       }
 
       if (!sessionFilePath) {
-        if (stateWatcherPendingImmediateRetryBySession.delete(sessionId)) {
-          stateWatcherRetryCountBySession.set(sessionId, 0)
-          scheduleSessionStateWatcherAttempt(sessionId, watcherVersion, 0)
-          return
-        }
-
         scheduleRetry(sessionId, watcherVersion)
         return
       }
 
-      const watcher = createSessionFileStateWatcher({
+      const watcher = sessionObservation.createSessionFileWatcher({
         provider: input.provider,
         sessionId,
         filePath: sessionFilePath,
@@ -342,7 +321,13 @@ export function createSessionStateWatcherController({
             conversationCapture: observation.capture,
           })
         },
-        onUnavailable: unavailableSessionId => {
+        onUnavailable: (unavailableSessionId, diagnostic) => {
+          if (diagnostic) {
+            logSessionStateWatcherDiagnostics(diagnostic.event, {
+              sessionId: unavailableSessionId,
+              reason: diagnostic.reason,
+            })
+          }
           if (isCurrent()) {
             observation.unavailable(unavailableSessionId)
           }
@@ -407,47 +392,6 @@ export function createSessionStateWatcherController({
       return
     }
 
-    if (input.provider === 'gemini' && input.launchMode === 'new' && !input.resumeSessionId) {
-      // Recapturing after launch can miss Gemini's new file; explicit null also skips capture.
-      if (input.geminiDiscoveryCursor !== undefined) {
-        if (input.geminiDiscoveryCursor) {
-          geminiDiscoveryCursorBySession.set(input.sessionId, input.geminiDiscoveryCursor)
-        }
-
-        scheduleSessionStateWatcherAttempt(input.sessionId, watcherVersion, 0)
-        return
-      }
-
-      geminiDiscoveryCursorPendingSessionIds.add(input.sessionId)
-      void captureGeminiSessionDiscoveryCursor(input.cwd)
-        .then(cursor => {
-          if ((stateWatcherVersionBySession.get(input.sessionId) ?? 0) !== watcherVersion) {
-            return
-          }
-
-          if (stateWatcherStartInputBySession.get(input.sessionId) !== ownedInput) {
-            return
-          }
-
-          geminiDiscoveryCursorPendingSessionIds.delete(input.sessionId)
-          geminiDiscoveryCursorBySession.set(input.sessionId, cursor)
-          scheduleSessionStateWatcherAttempt(input.sessionId, watcherVersion, 0)
-        })
-        .catch(() => {
-          if ((stateWatcherVersionBySession.get(input.sessionId) ?? 0) !== watcherVersion) {
-            return
-          }
-
-          if (stateWatcherStartInputBySession.get(input.sessionId) !== ownedInput) {
-            return
-          }
-
-          geminiDiscoveryCursorPendingSessionIds.delete(input.sessionId)
-          scheduleSessionStateWatcherAttempt(input.sessionId, watcherVersion, 0)
-        })
-      return
-    }
-
     scheduleSessionStateWatcherAttempt(input.sessionId, watcherVersion, 0)
   }
 
@@ -465,13 +409,6 @@ export function createSessionStateWatcherController({
       broadcastSessionState(sessionId, 'working', { evidence })
     }
 
-    const shouldForceImmediateRetry =
-      input.provider === 'gemini' &&
-      input.launchMode === 'new' &&
-      !stateWatcherResolvedResumeSessionIdBySession.has(sessionId) &&
-      typeof data === 'string' &&
-      /[\r\n]/.test(data)
-
     const watcher = stateWatcherBySession.get(sessionId)
     if (watcher?.noteInteraction) {
       watcher.noteInteraction(data)
@@ -482,19 +419,7 @@ export function createSessionStateWatcherController({
       return
     }
 
-    if (geminiDiscoveryCursorPendingSessionIds.has(sessionId)) {
-      if (shouldForceImmediateRetry) {
-        stateWatcherPendingImmediateRetryBySession.add(sessionId)
-      }
-
-      return
-    }
-
     if (stateWatcherStartingSessionIds.has(sessionId)) {
-      if (shouldForceImmediateRetry) {
-        stateWatcherPendingImmediateRetryBySession.add(sessionId)
-      }
-
       return
     }
 
@@ -528,9 +453,6 @@ export function createSessionStateWatcherController({
     stateWatcherRetryCountBySession.clear()
     stateWatcherStartingSessionIds.clear()
     stateWatcherLastBroadcastResumeSessionIdBySession.clear()
-    geminiDiscoveryCursorBySession.clear()
-    geminiDiscoveryCursorPendingSessionIds.clear()
-    stateWatcherPendingImmediateRetryBySession.clear()
 
     stateWatcherRetryTimerBySession.forEach(timer => {
       clearTimeout(timer)

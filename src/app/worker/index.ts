@@ -11,7 +11,7 @@ import {
 import { resolveControlSurfaceConnectionInfoFromUserData } from '../main/controlSurface/remote/resolveControlSurfaceConnectionInfo'
 import { createApprovedWorkspaceStoreForPath } from '../../contexts/workspace/infrastructure/approval/ApprovedWorkspaceStoreCore'
 import { createHeadlessPtyRuntime } from './headlessPtyRuntime'
-import { CodexSessionFileDiscovery } from '../../contexts/agent/infrastructure/cli/CodexSessionFileDiscovery'
+import { createAgentSessionObservation } from '../../contexts/agent/infrastructure'
 import { createWorkerTerminalProcessEngine } from '../main/controlSurface/terminal/workerTerminalProcessEngineFactory'
 import { resolveWorkerUserDataDir } from './userData'
 import { acquireWorkerSingleInstanceLock } from './singleInstanceLock'
@@ -28,6 +28,7 @@ import { AgentProviderRegistry } from '../../contexts/agent/application/services
 import {
   createAgentLaunchArtifactRoot,
   createBuiltinAgentProviderContributions,
+  createCodexSessionDiscovery,
 } from '../../contexts/agent/infrastructure/providers/catalog/BuiltinAgentProviderCatalog'
 import {
   cleanupLegacyManagedHooksAtStartup,
@@ -44,7 +45,9 @@ import { getRuntimeBuildIdentity } from '../../shared/runtime/runtimeBuildIdenti
 import { formatWorkerReadyLine, resolveWorkerSecrets, scrubWorkerSecretEnv } from './workerSecrets'
 import { resolveWorkerBindRefusal } from './workerBindPolicy'
 import { configureWorkerEnvironment } from './environment'
+import { surviveLostOutputReader } from '../../shared/runtime/lostOutputReader'
 
+surviveLostOutputReader()
 configureWorkerEnvironment()
 
 const parentShutdown = createWorkerParentShutdown()
@@ -219,7 +222,7 @@ async function main(): Promise<void> {
     'claude-code': claudeHookChannel,
     codex: codexHookChannel,
   }
-  const codexSessionDiscovery = new CodexSessionFileDiscovery()
+  const codexSessionDiscovery = createCodexSessionDiscovery()
   const agentProviderRegistry = new AgentProviderRegistry(
     // Share the launch identity owner with the file state watcher.
     createBuiltinAgentProviderContributions({
@@ -254,6 +257,7 @@ async function main(): Promise<void> {
   }
   const ptyRuntime = createHeadlessPtyRuntime({
     sessionDiscovery: codexSessionDiscovery,
+    sessionObservation: createAgentSessionObservation(),
     processEngine,
   })
 

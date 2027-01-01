@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createBrowserVoiceApi } from '../../../src/app/renderer/browser/browserOpenCoveApi.voice'
 import { encodeSpeechFrame } from '../../../src/shared/voice/voiceWire'

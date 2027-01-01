@@ -3,7 +3,8 @@ import './scripts/lib/isolateHostEnvironment.mjs'
 import { realpathSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { availableParallelism } from 'node:os'
-import { defineConfig } from 'vitest/config'
+import { defineConfig, type ViteUserConfig } from 'vitest/config'
+import { EXCLUDED_UPSTREAM_SPECS } from './scripts/dhx/excluded-upstream-specs.mjs'
 
 const maxVitestWorkers = Math.max(1, Math.min(4, availableParallelism()))
 const reactPath = realpathSync.native(resolve(__dirname, 'node_modules/react'))
@@ -27,11 +28,30 @@ const electronViteAssetPlugin = {
   },
 }
 
+function specs(extension: 'ts' | 'tsx'): string[] {
+  return ['src', 'tests/unit', 'tests/contract', 'tests/integration'].map(
+    directory => `${directory}/**/*.{test,spec}.${extension}`,
+  )
+}
+
+// Vitest keeps `--exclude` on the root config, which runs no test once there are projects. The
+// Windows CI step and the staged runner on Windows depend on it.
+const passCliExcludeToProjects: NonNullable<ViteUserConfig['plugins']>[number] = {
+  name: 'opencove:cli-exclude',
+  configureVitest({ vitest, project }) {
+    project.config.exclude.push(...(vitest.config.cliExclude ?? []))
+  },
+}
+
 export default defineConfig({
-  plugins: [electronViteAssetPlugin],
+  plugins: [electronViteAssetPlugin, passCliExcludeToProjects],
   test: {
-    // React 测试环境
-    environment: 'happy-dom',
+    // Starting a DOM costs more than most `.ts` specs run for, so only `.tsx` specs get one by
+    // default. A `.ts` spec that needs it says so with `// @vitest-environment happy-dom`.
+    projects: [
+      { extends: true, test: { name: 'node', environment: 'node', include: specs('ts') } },
+      { extends: true, test: { name: 'dom', environment: 'happy-dom', include: specs('tsx') } },
+    ],
 
     // 全局 API（describe, it, expect 等无需手动导入）
     globals: true,
@@ -65,42 +85,14 @@ export default defineConfig({
       },
     },
 
-    // 包含的测试文件
-    include: [
-      'src/**/*.{test,spec}.{ts,tsx}',
-      'tests/unit/**/*.{test,spec}.{ts,tsx}',
-      'tests/contract/**/*.{test,spec}.{ts,tsx}',
-      'tests/integration/**/*.{test,spec}.{ts,tsx}',
-    ],
-
     // 排除目录
     exclude: [
       'node_modules',
       'dist',
       'tests/e2e',
       'tests/contract/worker-cli/**',
-      // Session Desk runs its own workflows (.github/workflows/ci.yml, dhx-*.yml) and has no
-      // nightly.yml or release.yml. These upstream specs check upstream's workflow files; they
-      // come back when ci.yml follows upstream's layout (docs/dhx/RELEASES.md).
-      'tests/unit/scripts/ci-e2e-budget.spec.ts',
-      'tests/unit/scripts/ci-main-flow.spec.ts',
-      'tests/unit/scripts/ci-platform-vitest.spec.ts',
-      'tests/unit/scripts/ci-repo-checks.spec.ts',
-      'tests/unit/scripts/ci-web-suites.spec.ts',
-      'tests/unit/scripts/ci-worker-ownership-native.spec.ts',
-      'tests/unit/scripts/windowsNativeArgumentsCi.spec.ts',
-      'tests/unit/scripts/ci-capacity-workflows.spec.ts',
-      'tests/unit/scripts/ci-required-check.spec.ts',
-      'tests/unit/scripts/ci-unit-shards.spec.ts',
-      'tests/unit/scripts/ci-windows-install.spec.ts',
-      'tests/unit/scripts/coverage-timeout.spec.ts',
-      'tests/unit/scripts/pnpm-toolchain.spec.ts',
-      'tests/unit/scripts/e2e-workers.spec.ts',
-      // Reads upstream's release.yml, which this fork removed with the desktop release.
-      'tests/unit/scripts/macos-adhoc-signing.spec.ts',
-      // Reads the macOS requirement of the desktop app from README.md and README_ZH.md; Session
-      // Desk ships no desktop app and has its own README.
-      'tests/unit/scripts/mac-minimum-system-version.spec.ts',
+      // Session Desk: upstream's workflow-shape specs (scripts/dhx/excluded-upstream-specs.mjs).
+      ...EXCLUDED_UPSTREAM_SPECS,
     ],
 
     // 覆盖率配置

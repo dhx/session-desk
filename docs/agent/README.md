@@ -4,7 +4,8 @@ Agent nodes launch external AI CLIs through the Worker/session runtime. The publ
 
 ## Current Capabilities
 
-- Providers: `claude-code`, `codex`, `opencode`, `gemini`, `pi`, `kimi`, `antigravity`
+- Providers: `claude-code`, `codex`, `opencode`, `pi`, `kimi`, `antigravity` (Gemini CLI was
+  removed; its saved agent windows load as plain terminal windows)
   (the Antigravity CLI, `agy`; experimental).
 - Provider executable discovery uses `AgentExecutableResolver`.
 - Provider model list, session discovery, and AI helper CLI paths use host executable
@@ -244,8 +245,10 @@ The receiver owns credentials and validation; the launch artifact scope owns tem
   inherited console input). Paths and notify JSON are data, including spaces, Unicode, quotes and
   shell metacharacters.
 - Telemetry fails open with no decision output: the relay exits within its 2-second runtime budget,
-  including unclosed stdin or an unresponsive receiver. The HTTP request has a 1.5-second timeout;
-  command hooks also have a 3-second provider timeout. Transport failure never writes a terminal or
+  including unclosed stdin or an unresponsive receiver. The HTTP request has a 1.5-second timeout.
+  Claude command hooks stay synchronous (turn-boundary order depends on it) with a 10-second
+  provider timeout: the relay budget starts only after the app runtime boots, and a cold start of
+  the packaged app can take seconds. Transport failure never writes a terminal or
   durable conversation state. Input is bounded to the receiver's 256 KiB budget.
 
 Regression coverage must execute generated commands after terminal environment resolution. A test
@@ -363,20 +366,21 @@ for Antigravity's single token-gated entry in `~/.gemini/config/hooks.json`, whi
 | Codex | Same reply through the per-launch `--config hooks.*` (trusted hooks only) | every SessionStart | existing hook contract | same, `codexAppServerReuse.spec.ts` |
 | Pi | The private `-e` status extension embeds the primer and returns `{ systemPrompt: event.systemPrompt + primer }` from `before_agent_start` | every turn (Pi applies a returned system prompt to that turn only, chained across extensions) | [Pi extension docs](https://github.com/badlogic/pi-mono/blob/main/packages/coding-agent/docs/extensions.md) | `piAgentStatusExtension.spec.ts`, `piAgentHookInjection.spec.ts` |
 | OpenCode | `OPENCODE_CONFIG_CONTENT={"instructions":["<private file>"]}`; skipped when the launch already sets that variable | launch | [config precedence](https://opencode.ai/docs/config/), [instructions are combined across config documents](https://opencode.ai/docs/rules/) | `residentPrimerDelivery.spec.ts` |
-| Gemini CLI | `GEMINI_CLI_SYSTEM_DEFAULTS_PATH` points at a private settings file with one SessionStart command hook that prints the primer as `hookSpecificOutput.additionalContext`; POSIX only; skipped when the variable is set or a real system-defaults file exists | every SessionStart (startup, resume, clear) | [configuration](https://github.com/google-gemini/gemini-cli/blob/main/docs/reference/configuration.md), [hooks reference](https://github.com/google-gemini/gemini-cli/blob/main/docs/hooks/reference.md), hook arrays concatenate across layers (`settingsSchema.ts`) | `residentPrimerDelivery.spec.ts` |
 | Antigravity CLI (`agy`) | One token-gated SessionStart entry in `~/.gemini/config/hooks.json`; its script asks `POST /hooks/antigravity` for the primer and prints `injectSteps[].systemMessage`; POSIX only; none when the user disabled the entry or the file cannot be read | each SessionStart (documented as once per new conversation; repeats on `/new`, `/clear` and resume not verified) | [hooks](https://antigravity.google/docs/hooks/); not run against a signed-in agy | `antigravitySessionStartHook.posix.spec.ts`, `antigravityGlobalHookInstaller.spec.ts`, `antigravityAgentProviderContribution.spec.ts` |
 | Kimi Code | none | — | no per-launch mechanism: hooks only in `~/.kimi-code/config.toml` or plugins, `--agent-file` replaces the main agent and excludes resume, `KIMI_CODE_HOME` replaces the whole home ([hooks](https://moonshotai.github.io/kimi-code/en/customization/hooks.html), [CLI](https://moonshotai.github.io/kimi-code/en/reference/kimi-command.html)) | `residentPrimerDelivery.spec.ts` (unchanged launch) |
 
-`claude`, `codex`, `pi` and `agy` typed into a canvas terminal are adopted by the PATH shim;
-the first three receive the primer for that terminal's canvas identity through the same planners,
-and `agy` gets the same launch material as an Agent window (run state, conversation binding and
-the token that enables the global SessionStart entry). Typed `opencode`, `gemini` and `kimi` are not adopted and receive nothing. Claude and Codex receive the primer
+`claude`, `codex`, `pi`, `agy`, `opencode` and `kimi` typed into a canvas terminal are adopted by
+the PATH shim; the first three receive the primer for that terminal's canvas identity through the
+same planners, and `agy` gets the same launch material as an Agent window (run state, conversation
+binding and the token that enables the global SessionStart entry). Typed `opencode` and `kimi` are
+adopted only for their activity, so the terminal counts as hosting an agent (its agent control
+level) while they run: the line runs exactly as typed, with no primer, hooks or conversation
+binding, and its run state stays unknown. Claude and Codex receive the primer
 again when the provider resets context on clear, resume or compaction; Pi re-applies it every
-turn; OpenCode reads it at startup; Gemini and agy receive it on each SessionStart.
+turn; OpenCode reads it at startup; agy receives it on each SessionStart.
 
-Still uncovered: Kimi Code; Antigravity CLI on native Windows; typed `opencode`, `gemini` and `kimi`; Gemini on native Windows; Gemini
-releases older than its hooks support (behaviour with the private layer not verified); and agents
-whose identity is delegated from a remote Worker. The bundled guide is not installed as a native
+Still uncovered: Kimi Code; Antigravity CLI on native Windows; typed `opencode` and `kimi`; and
+agents whose identity is delegated from a remote Worker. The bundled guide is not installed as a native
 Claude Code skill.
 
 ## Claude recovery defaults

@@ -8,7 +8,6 @@ export const deWorkspaceCanvas = {
     runAgent: 'Agent starten',
     chooseAgent: 'Agent wählen',
     runRole: 'Rolle ausführen',
-    noProjectRoles: 'Keine Rollen in diesem Projekt',
     createSpace: 'Space anlegen',
     arrange: 'Anordnen',
     arrangeBy: 'Anordnen nach',

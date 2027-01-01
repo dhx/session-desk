@@ -1,5 +1,11 @@
 import { taskClaimErrorPresentation } from '../../../shared/errors/taskClaimError'
 import { clientFeaturesForOperation } from '../../../shared/contracts/controlSurface/clientFeatures'
+import {
+  askForFileContent,
+  decodeFileBytes,
+  readResponseText,
+  readsFileContent,
+} from '../../../shared/contracts/controlSurface/fileContent'
 import { agentSpawnErrorPresentation } from '../../../shared/errors/agentSpawnError'
 import { isConnectionRefused } from '../../../shared/errors/connectionRefused'
 import { isPromptDeliveryResult, normalizePromptDeliveryResult } from './promptTransport'
@@ -19,6 +25,12 @@ import { CliError, inputChoiceIssues, inputErrorMessage, validationError } from 
 import { shellWord } from './shellWord'
 import { authorizationError } from './authorizationError'
 import { initialPromptErrorPresentation } from '../../../shared/errors/initialPromptFeedback'
+/** The node an `agent.prompt` request addressed, when it named one. */
+function promptNodeId(payload: unknown): string | undefined {
+  const nodeId = (payload as { nodeId?: unknown } | null)?.nodeId
+  return typeof nodeId === 'string' && nodeId ? nodeId : undefined
+}
+
 /** The hint of a command that may have been applied although no answer came back. */
 export const COMMAND_OUTCOME_UNKNOWN_HINT =
   'The Worker may have applied this request: read the current state before sending it again.'
@@ -41,6 +53,8 @@ export async function invoke(
   request: { kind: string; id: string; payload: unknown },
   options: {
     timeoutMs: number
+    /** The caller chose the limit: a read of file content keeps it for the whole request too. */
+    timeoutIsTotal?: boolean
     fetch?: typeof fetch
     signal?: AbortSignal
     errorTargets?: ErrorTarget[]
@@ -70,11 +84,17 @@ export async function invoke(
         'content-type': 'application/json',
         'x-opencove-protocol': String(CONTROL_SURFACE_PROTOCOL_VERSION),
       },
-      body: JSON.stringify({ ...request, clientFeatures: clientFeaturesForOperation(request.id) }),
+      body: JSON.stringify(
+        askForFileContent({ ...request, clientFeatures: clientFeaturesForOperation(request.id) }),
+      ),
       signal: controller.signal,
     })
     const authStatus = [401, 403].includes(response.status)
-    const result = await response.json().catch(error => {
+    const answer =
+      readsFileContent(request.id) && !options.timeoutIsTotal
+        ? readResponseText(response, () => timer.refresh()).then(text => JSON.parse(text))
+        : response.json()
+    const result = await answer.catch(error => {
       if (authStatus) {
         return undefined
       }
@@ -176,12 +196,15 @@ export async function invoke(
         : undefined
       const promptError =
         prompt && isAppErrorDescriptor(error) ? agentPromptErrorPresentation(error) : undefined
+      // The Worker that has the target did not answer the one that was asked.
+      const timedOut = error.code === 'worker.request_timeout'
       const attemptsKnown =
         typeof error.details?.pasteDispatchAttempted === 'boolean' &&
         typeof error.details?.submitDispatchAttempted === 'boolean'
       throw new CliError(
         error.code ?? 'operation.failed',
-        error.code === 'agent.prompt_timeout' ||
+        timedOut ||
+          error.code === 'agent.prompt_timeout' ||
           (request.id === 'agent.prompt' && error.details?.reason === 'deadline')
           ? 124
           : error.code === 'common.invalid_input'
@@ -216,10 +239,12 @@ export async function invoke(
           (prompt
             ? (promptError?.hint ?? promptUnknownRecovery)
             : error.code === 'common.approved_path_required'
-              ? 'Use a path inside an approved root; the project mount list shows them.'
+              ? 'Use a path inside an approved root: a project folder or one of its mounts (the next commands list them).'
               : target
                 ? 'List the available targets with the next command.'
-                : undefined),
+                : timedOut && error.details?.outcome === 'unknown'
+                  ? COMMAND_OUTCOME_UNKNOWN_HINT
+                  : undefined),
         prompt && !attemptsKnown
           ? { ...error.details, deliveryOutcome: 'unknown' }
           : target
@@ -228,17 +253,22 @@ export async function invoke(
         prompt ? error.debugMessage : undefined,
         targetChanged
           ? targetChanged.next
-          : !prompt && target
-            ? [target.listCommand]
-            : error.code === 'common.approved_path_required'
-              ? ['opencove mount list']
-              : undefined,
+          : prompt && error.details?.reason === 'not_running' && promptNodeId(request.payload)
+            ? [`opencove agent get --node ${shellWord(promptNodeId(request.payload)!)}`]
+            : !prompt && target
+              ? [target.listCommand]
+              : error.code === 'common.approved_path_required'
+                ? ['opencove mount list', 'opencove project list']
+                : undefined,
       )
     }
     if (!response.ok || result?.ok !== true || (prompt && !isPromptDeliveryResult(result.value))) {
       throw new CliError('transport.invalid_response', 1, 'Invalid control surface response')
     }
-    return prompt ? normalizePromptDeliveryResult(result.value) : result.value
+    // The bytes of a file are printed as they always were: JSON writes a Uint8Array with one key per byte.
+    return prompt
+      ? normalizePromptDeliveryResult(result.value)
+      : decodeFileBytes(request.id, result).value
   } catch (error) {
     if (options.signal?.aborted) {
       if (prompt) {

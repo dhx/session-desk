@@ -35,7 +35,6 @@ import {
   isValidNodeExpandBehavior,
 } from './canvasSettings'
 import {
-  areNormalizedSettingsValuesEqual,
   isRecord,
   normalizeBoolean,
   normalizeIntegerInRange,
@@ -481,9 +480,4 @@ export function normalizeAgentSettings(value: unknown): AgentSettings {
     archiveSpaceDeleteBranchByDefault,
     voice: normalizeVoiceSettings(value.voice),
   }
-}
-
-/** Accepts only the complete canonical settings shape emitted by the settings owner. */
-export function isNormalizedAgentSettings(value: unknown): value is AgentSettings {
-  return isRecord(value) && areNormalizedSettingsValuesEqual(normalizeAgentSettings(value), value)
 }

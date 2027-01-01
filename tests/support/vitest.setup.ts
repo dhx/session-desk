@@ -3,8 +3,10 @@
  *
  * 此文件在每个测试文件运行前自动加载
  */
-import '@testing-library/jest-dom/vitest'
+import { readFileSync } from 'node:fs'
+import { afterAll, expect } from 'vitest'
 import { installMockStorage } from './persistenceTestStorage'
+import { recordDomReads } from './unchosenDomRead'
 
 // Headless Linux terminals get a browser bridge (src/platform/terminal/browserBridge.ts) that
 // writes into the home cache and extends PATH. Tests that spawn with the real process env must not
@@ -14,6 +16,7 @@ if (typeof process !== 'undefined' && !process.env.BROWSER) {
 }
 
 if (typeof window !== 'undefined') {
+  await import('@testing-library/jest-dom/vitest')
   const storage = window.localStorage as Partial<Storage> | undefined
   if (
     typeof storage?.getItem !== 'function' ||
@@ -23,4 +26,14 @@ if (typeof window !== 'undefined') {
   ) {
     installMockStorage()
   }
+} else if (!readFileSync(expect.getState().testPath!, 'utf8').includes('@vitest-environment')) {
+  const reads = recordDomReads(globalThis)
+  afterAll(() => {
+    expect(
+      [...reads],
+      'The code under test asked for a DOM, and this spec has none. Start the file with ' +
+        '`// @vitest-environment happy-dom` to test the browser branch, or with ' +
+        '`// @vitest-environment node` if the branch without a DOM is what it tests.',
+    ).toEqual([])
+  })
 }

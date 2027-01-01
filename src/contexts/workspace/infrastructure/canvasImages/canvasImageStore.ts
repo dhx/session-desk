@@ -1,6 +1,7 @@
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
-import { CANVAS_IMAGE_MIME_TYPES, type CanvasImageMimeType } from '../../../../shared/contracts/dto'
+import { type CanvasImageMimeType } from '../../../../shared/contracts/dto'
+import { CANVAS_IMAGE_MIME_TYPES } from '../../../../shared/contracts/dto/workspace'
 
 /**
  * Images pasted or dropped onto the canvas, kept as `<userData>/canvas-images/<assetId>`.

@@ -1,7 +1,5 @@
-export type {
-  AgentSessionDiscovery,
-  GeminiSessionDiscoveryCursor,
-} from './ports/AgentSessionDiscovery'
+export type { AgentSessionDiscovery } from './ports/AgentSessionDiscovery'
+export type { AgentSessionObservation } from './ports/AgentSessionObservation'
 export {
   areLaunchOverridesAllowed,
   resolveAgentFullAccessPolicy,
@@ -10,3 +8,4 @@ export {
 export type { AgentProviderRegistry } from './services/AgentProviderRegistry'
 export { createManagedAgentLaunchPlan } from './use-cases/createManagedAgentLaunchPlan'
 export type { AgentRunDegradationSink } from './ports/AgentRunStatePorts'
+export { projectAgentRunState } from './AgentRunStateRuntime'

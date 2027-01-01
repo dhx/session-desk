@@ -59,6 +59,7 @@ export const OPERATION_CLASSES = {
   'endpoint.updateManagedSsh': 'human',
   // Session Desk: lists any absolute directory without approving it (remote directory picker).
   'filesystem.browseDirectory': 'human',
+  'filesystem.canonicalPath': 'read',
   'filesystem.copyEntry': 'runtime',
   'filesystem.copyEntryInMount': 'runtime',
   'filesystem.createDirectory': 'runtime',

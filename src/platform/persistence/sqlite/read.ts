@@ -8,7 +8,12 @@ import {
 import { normalizeProjectIconId } from '../../../shared/types/projectIcon'
 import { normalizeSpaceBoundary } from '../../../shared/types/spaceBoundary'
 import { normalizeNodeWorkerBinding } from '../../../shared/types/nodeWorkerBinding'
-import { normalizeTerminalGeometry } from './normalize'
+import {
+  normalizeEnvironmentVariables,
+  normalizeStringList,
+  normalizeTerminalGeometry,
+} from '../../../shared/sync/durableFields'
+import { MAX_PULL_REQUEST_BASE_BRANCHES } from '../../../shared/sync/durableWorkspace'
 import {
   managedClaudeResumeBindings,
   agentNodePlaceholderScrollback,
@@ -21,57 +26,7 @@ import {
   workspaces,
 } from './schema'
 import { safeJsonParse } from './utils'
-
-function normalizeEnvironmentVariables(value: unknown): Record<string, string> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) {
-    return {}
-  }
-
-  const result: Record<string, string> = {}
-  let count = 0
-
-  for (const [key, val] of Object.entries(value)) {
-    const trimmedKey = typeof key === 'string' ? key.trim() : ''
-    if (trimmedKey.length === 0) {
-      continue
-    }
-
-    if (typeof val !== 'string') {
-      continue
-    }
-
-    result[trimmedKey] = val
-    count += 1
-
-    if (count >= 100) {
-      break
-    }
-  }
-
-  return result
-}
-
-function normalizeStringArray(value: unknown): string[] {
-  if (!Array.isArray(value)) {
-    return []
-  }
-
-  const normalized = value
-    .map(item => (typeof item === 'string' ? item.trim() : ''))
-    .filter(Boolean)
-
-  return [...new Set(normalized)].slice(0, 50)
-}
-
-function normalizeCollapseIds(value: unknown): string[] {
-  if (!Array.isArray(value)) {
-    return []
-  }
-
-  return [
-    ...new Set(value.map(item => (typeof item === 'string' ? item.trim() : '')).filter(Boolean)),
-  ]
-}
+import { retireRemovedAgentProvider } from './retiredAgentProviders'
 
 export function readAppStateFromDb(db: BetterSQLite3Database): NormalizedPersistedAppState | null {
   const metaRows = db.select().from(appMeta).all()
@@ -138,61 +93,65 @@ export function readAppStateFromDb(db: BetterSQLite3Database): NormalizedPersist
     formatVersion: Number.isFinite(formatVersion) ? formatVersion : 1,
     activeWorkspaceId: activeWorkspaceIdRaw.length > 0 ? activeWorkspaceIdRaw : null,
     workspaces: workspaceRows.map(workspace => {
-      const workspaceNodes = (nodesByWorkspaceId.get(workspace.id) ?? []).map(node => ({
-        id: node.id,
-        ...(ownership.has(node.id)
-          ? { managedClaudeResumeBindingOwnership: ownership.get(node.id) }
-          : {}),
-        sessionId:
-          typeof node.sessionId === 'string' && node.sessionId.trim().length > 0
-            ? node.sessionId
-            : null,
-        title: node.title,
-        titlePinnedByUser: node.titlePinnedByUser === 1,
-        titleIsLiteral: node.titleIsLiteral === 1,
-        position: { x: node.positionX, y: node.positionY },
-        width: node.width,
-        height: node.height,
-        kind: node.kind,
-        profileId:
-          typeof node.profileId === 'string' && node.profileId.trim().length > 0
-            ? node.profileId
-            : null,
-        runtimeKind:
-          typeof node.runtimeKind === 'string' && node.runtimeKind.trim().length > 0
-            ? node.runtimeKind
-            : null,
-        terminalGeometry: normalizeTerminalGeometry(
-          typeof node.terminalGeometryJson === 'string'
-            ? safeJsonParse(node.terminalGeometryJson)
-            : null,
-        ),
-        workerBinding: normalizeNodeWorkerBinding(
-          typeof node.workerBindingJson === 'string' ? safeJsonParse(node.workerBindingJson) : null,
-        ),
-        terminalProviderHint:
-          typeof node.terminalProviderHint === 'string' &&
-          node.terminalProviderHint.trim().length > 0
-            ? node.terminalProviderHint
-            : null,
-        labelColorOverride: normalizeNodeLabelColorOverride(node.labelColorOverride),
-        sidebarSortOrder:
-          node.kind === 'agent' &&
-          typeof node.sidebarSortOrder === 'number' &&
-          Number.isFinite(node.sidebarSortOrder)
-            ? Math.max(0, Math.floor(node.sidebarSortOrder))
-            : null,
-        status: node.status,
-        startedAt: node.startedAt,
-        endedAt: node.endedAt,
-        exitCode: node.exitCode,
-        lastError: node.lastError,
-        scrollback: null,
-        executionDirectory: node.executionDirectory,
-        expectedDirectory: node.expectedDirectory,
-        agent: typeof node.agentJson === 'string' ? safeJsonParse(node.agentJson) : null,
-        task: typeof node.taskJson === 'string' ? safeJsonParse(node.taskJson) : null,
-      }))
+      const workspaceNodes = (nodesByWorkspaceId.get(workspace.id) ?? []).map(node =>
+        retireRemovedAgentProvider({
+          id: node.id,
+          ...(ownership.has(node.id)
+            ? { managedClaudeResumeBindingOwnership: ownership.get(node.id) }
+            : {}),
+          sessionId:
+            typeof node.sessionId === 'string' && node.sessionId.trim().length > 0
+              ? node.sessionId
+              : null,
+          title: node.title,
+          titlePinnedByUser: node.titlePinnedByUser === 1,
+          titleIsLiteral: node.titleIsLiteral === 1,
+          position: { x: node.positionX, y: node.positionY },
+          width: node.width,
+          height: node.height,
+          kind: node.kind,
+          profileId:
+            typeof node.profileId === 'string' && node.profileId.trim().length > 0
+              ? node.profileId
+              : null,
+          runtimeKind:
+            typeof node.runtimeKind === 'string' && node.runtimeKind.trim().length > 0
+              ? node.runtimeKind
+              : null,
+          terminalGeometry: normalizeTerminalGeometry(
+            typeof node.terminalGeometryJson === 'string'
+              ? safeJsonParse(node.terminalGeometryJson)
+              : null,
+          ),
+          workerBinding: normalizeNodeWorkerBinding(
+            typeof node.workerBindingJson === 'string'
+              ? safeJsonParse(node.workerBindingJson)
+              : null,
+          ),
+          terminalProviderHint:
+            typeof node.terminalProviderHint === 'string' &&
+            node.terminalProviderHint.trim().length > 0
+              ? node.terminalProviderHint
+              : null,
+          labelColorOverride: normalizeNodeLabelColorOverride(node.labelColorOverride),
+          sidebarSortOrder:
+            node.kind === 'agent' &&
+            typeof node.sidebarSortOrder === 'number' &&
+            Number.isFinite(node.sidebarSortOrder)
+              ? Math.max(0, Math.floor(node.sidebarSortOrder))
+              : null,
+          status: node.status,
+          startedAt: node.startedAt,
+          endedAt: node.endedAt,
+          exitCode: node.exitCode,
+          lastError: node.lastError,
+          scrollback: null,
+          executionDirectory: node.executionDirectory,
+          expectedDirectory: node.expectedDirectory,
+          agent: typeof node.agentJson === 'string' ? safeJsonParse(node.agentJson) : null,
+          task: typeof node.taskJson === 'string' ? safeJsonParse(node.taskJson) : null,
+        }),
+      )
 
       const workspaceSpaces = [...(spacesByWorkspaceId.get(workspace.id) ?? [])]
         .sort((left, right) => left.sortOrder - right.sortOrder)
@@ -252,8 +211,9 @@ export function readAppStateFromDb(db: BetterSQLite3Database): NormalizedPersist
         iconId: normalizeProjectIconId(workspace.iconId),
         path: workspace.path,
         worktreesRoot: workspace.worktreesRoot,
-        pullRequestBaseBranchOptions: normalizeStringArray(
+        pullRequestBaseBranchOptions: normalizeStringList(
           safeJsonParse(workspace.pullRequestBaseBranchOptionsJson),
+          MAX_PULL_REQUEST_BASE_BRANCHES,
         ),
         environmentVariables: normalizeEnvironmentVariables(
           safeJsonParse(workspace.environmentVariablesJson),
@@ -269,8 +229,8 @@ export function readAppStateFromDb(db: BetterSQLite3Database): NormalizedPersist
         nodes: workspaceNodes,
         ...(collapseState
           ? {
-              collapsedNodeIds: normalizeCollapseIds(collapseState.collapsedNodeIds),
-              collapsedSpaceIds: normalizeCollapseIds(collapseState.collapsedSpaceIds),
+              collapsedNodeIds: normalizeStringList(collapseState.collapsedNodeIds),
+              collapsedSpaceIds: normalizeStringList(collapseState.collapsedSpaceIds),
             }
           : {}),
       }

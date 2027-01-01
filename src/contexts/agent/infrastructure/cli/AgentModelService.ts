@@ -6,7 +6,6 @@ import type {
 } from '@shared/contracts/dto'
 import { resolveAgentExecutableInvocation } from './AgentExecutableResolver'
 import { disposeCodexModelCatalog, listCodexModelsFromCli } from './CodexModelCatalog'
-import { listGeminiCliFallbackModels } from './GeminiModelCatalog'
 import { createAppErrorDescriptor } from '../../../../shared/errors/appError'
 
 const CODEX_MODEL_CACHE_TTL_MS = 30_000
@@ -243,18 +242,6 @@ async function listOpenCodeModels(options: ListAgentModelsOptions): Promise<List
   }
 }
 
-// Session Desk: the built-in list only. Upstream reads the list from Gemini CLI's settings schema
-// on GitHub, which would be a request to a third party.
-async function listGeminiModels(options: ListAgentModelsOptions): Promise<ListAgentModelsResult> {
-  return {
-    provider: options.provider,
-    source: 'gemini-cli',
-    fetchedAt: new Date().toISOString(),
-    models: listGeminiCliFallbackModels(),
-    error: null,
-  }
-}
-
 /** No authoritative local catalog: report an empty list instead of guessing. */
 async function listNoModels(options: ListAgentModelsOptions): Promise<ListAgentModelsResult> {
   return {
@@ -283,7 +270,6 @@ const AGENT_MODEL_LISTERS: Readonly<Record<AgentProviderId, AgentModelLister>> =
   'claude-code': listClaudeCodeModels,
   codex: listCodexModels,
   opencode: listOpenCodeModels,
-  gemini: listGeminiModels,
   pi: listNoModels,
   kimi: listNoModels,
   // `agy models` needs a signed-in account; the model is chosen in agy or typed as a custom one.

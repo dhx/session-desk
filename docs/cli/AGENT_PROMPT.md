@@ -89,7 +89,7 @@ and never resend or press Enter again because of the comparison. State and deliv
 Usage errors exit 2; authentication or grant-policy refusals exit 4. Local HTTP timeout exits 124; transport loss is outcome unknown.
 
 Agent terminals cannot start delivery or launch prompts with the target provider's command prefixes:
-Claude Code `!`, `/`, legacy `#` or `&`; Codex, OpenCode, Pi and Gemini `!` or `/`; Kimi `/`.
+Claude Code `!`, `/`, legacy `#` or `&`; Codex, OpenCode and Pi `!` or `/`; Kimi `/`.
 These grant refusals exit 4 with `field_denied` before input or a delivery record. Start with words;
 `!` or `/` later in a message remains ordinary text. Only the user runs provider commands and answers permission dialogs.
 
@@ -131,7 +131,7 @@ continue waiting when a target reports waiting. See [wait recovery](../agent/WAI
 for every ended outcome; inspect `outcome`. Use one node, without `--until` or `--any`.
 Unknown/evicted turns or restart without retained evidence exit 1; inspect `agent get`
 and its `lastEndedTurn`. Timeout exits 124 with `lastKnown` on stderr. Older Workers
-without `lastEndedTurn` still work via events/history (history requires interact scope). Reading defaults to message text
+without `lastEndedTurn` still work via history (requires interact scope). Reading defaults to message text
 only, even when piped. JSON includes `source: 'hook' | 'transcript'` and `truncated`;
 hook results include `outcome`, which can be failed/aborted/unknown.
 `--turn` uses hook history only. `agent.final_message_unavailable` preserves its

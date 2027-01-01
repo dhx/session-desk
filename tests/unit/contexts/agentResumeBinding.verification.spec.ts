@@ -28,7 +28,6 @@ describe('Claude resume binding verification', () => {
   it.each([null, '', '   '])('does not verify an empty ID (%s)', resumeSessionId => {
     expect(
       isResumeSessionBindingVerified({
-        provider: 'claude-code',
         resumeSessionId,
         resumeSessionIdVerified: true,
       }),
@@ -98,7 +97,7 @@ describe('Claude resume binding verification', () => {
       resumeSessionId: null,
       resumeSessionIdVerified: false,
     })
-    for (const provider of ['codex', 'opencode', 'pi', 'kimi', 'gemini'] as const) {
+    for (const provider of ['codex', 'opencode', 'pi', 'kimi'] as const) {
       expect(resolveLaunchedAgentResumeBinding(provider, 'new', sessionA)).toEqual({
         resumeSessionId: null,
         resumeSessionIdVerified: false,

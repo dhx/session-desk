@@ -67,7 +67,7 @@ the Worker refused says the old terminal is still there (stopped) and `next` is 
 command, unless the old terminal is gone by then: that is `terminal.restart_superseded`, exit 1,
 naming the terminal that holds its place if there is one (another terminal in its Space with its
 title and recorded command, whoever started it; `next`: `terminal get` on it, else `terminal list`
-of the Space), never `--near` a deleted node. The new terminal is created with `replaces: <old terminal id>` (an optional field of the terminal variant of `node.create`), and the Worker lets only one terminal take another's place while that replacement exists (`node.unsupported_operation`, `details.reason: "already_replaced"`, `details.replacedBy`). Of several restarts of one terminal at the same moment, one starts the command; the others exit 1 with `terminal.restart_superseded` (`details.reason: "restart_under_way"`, `next`: `opencove terminal get --node <new id>`) and start nothing. A restart whose delete of the old terminal finds it gone (`node.not_found`) while another terminal holds its place yields the same way: it removes the terminal it just started and answers `terminal.restart_superseded`. If removing its own terminal fails,
+of the Space), never `--near` a deleted node. The new terminal is created with `replaces: <old terminal id>` (an optional field of the terminal variant of `node.create`), and the Worker lets only one terminal take another's place while that replacement exists (`node.unsupported_operation`, `details.reason: "already_replaced"`, `details.replacedBy`). Of several restarts of one terminal at the same moment, one starts the command; the others exit 1 with `terminal.restart_superseded` (`details.reason: "restart_under_way"`, `next`: `opencove terminal get --node <new id>`) and start nothing. A restart that finds the old terminal gone when it stops it started nothing either, and answers the same code with `details.reason: "old_terminal_gone"`. A restart whose delete of the old terminal finds it gone (`node.not_found`) while another terminal holds its place yields the same way: it removes the terminal it just started and answers `terminal.restart_superseded`. If removing its own terminal fails,
 it says that the old terminal is gone, names the holder and says that its own new terminal also runs
 the command, with `next` = `node delete --node <its new id>` (never the old ID). When no other terminal holds the place, the new terminal stays and takes it:
 success with `warnings: ["old_removed_meanwhile"]` and a stderr notice that the old terminal was
@@ -101,7 +101,7 @@ lines; on a match, the counted lines up to and including it), `matched` for `--u
 (`session_not_observed`, `session_replaced`). `terminal read` adds `exitCode` (once exited) and
 `command` (when recorded).
 
-`--until quiet:<duration>` (ms, s or m; at least 1s, shorter is exit 2) returns once nothing new
+`--until quiet:<duration>` (ms, s, m or h; at least 1s, shorter is exit 2) returns once nothing new
 was printed for that long: `matched: null`, `quiet: true`, exit 0. Quiet output is not proof
 that a command ended; a timeout says "The output did not stay quiet for <d>." `--after` works
 with it too.
@@ -112,7 +112,7 @@ person should see or what must keep running.
 Exit status of `run --wait`, `wait` and `send --until`: 0 when the command exited 0 (or the output
 matched), 1 for any other exit code or an unknown outcome (stdout still carries the JSON), 124 on
 timeout with the terminal left running, 3 when the Worker stays unreachable for 30 s, 130 on
-Ctrl-C. The default wait is 10 minutes; `--timeout` takes `30s`, `2m` or a bare number of
+Ctrl-C. The default wait is 10 minutes; `--timeout` takes `30s`, `2m`, `1h` or a bare number of
 milliseconds, at least 250 ms. A timeout (`terminal.wait_timeout`) says where the
 terminal stands: `details.outputTail` holds its last 20 lines (empty when they cannot be read), an
 output wait adds "No line matched <regex>." to the message, and `next` holds the `terminal wait`

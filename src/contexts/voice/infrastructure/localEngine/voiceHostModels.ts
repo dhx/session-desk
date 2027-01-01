@@ -2,10 +2,10 @@ import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { isAbsolute, join } from 'node:path'
 import {
-  VOICE_LANGUAGES,
   type VoiceLanguage,
   type VoiceLanguageAvailability,
 } from '../../../../shared/contracts/dto'
+import { VOICE_LANGUAGES } from '../../../../shared/contracts/dto/voice'
 import { VoiceMissingError, VoiceModelsMissingError } from '../../application/VoiceEngine'
 import { createVoiceRespeller, type VoiceRespeller } from '../../domain/voiceRespelling'
 import { createDownloadProgressTracker } from './downloadProgress'

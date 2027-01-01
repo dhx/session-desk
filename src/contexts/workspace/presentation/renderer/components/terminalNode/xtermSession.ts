@@ -56,8 +56,6 @@ export interface XtermSession {
   renderer: ActiveTerminalRenderer
   diagnostics: TerminalDiagnosticsHandle
   disposePlaceholderHandoffInputCapture?: () => void
-  setViewportZoom: (viewportZoom: number) => void
-  setViewportInteractionActive: (active: boolean) => void
   dispose: () => void
 }
 
@@ -307,11 +305,6 @@ export function createMountedXtermSession({
     renderer,
     diagnostics,
     disposePlaceholderHandoffInputCapture: undefined,
-    setViewportZoom: viewportZoom => {
-      effectiveDprController.setViewportZoom(viewportZoom)
-      rasterScaleController?.setViewportZoom(viewportZoom)
-    },
-    setViewportInteractionActive: effectiveDprController.setViewportInteractionActive,
     dispose: () => {
       disposeTerminalLinks()
       disposeTerminalOsc52Clipboard()

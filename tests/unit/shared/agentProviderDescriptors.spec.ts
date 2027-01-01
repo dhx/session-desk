@@ -5,7 +5,7 @@ import {
   isTerminalAgentShimProvider,
   tracksClaudeConversations,
 } from '../../../src/shared/contracts/agentProviderDescriptors'
-import { AGENT_PROVIDER_IDS, isAgentProviderId } from '../../../src/shared/contracts/dto'
+import { AGENT_PROVIDER_IDS, isAgentProviderId } from '../../../src/shared/contracts/dto/agent'
 import { createBuiltinAgentProviderContributions } from '../../../src/contexts/agent/infrastructure/providers/catalog/BuiltinAgentProviderCatalog'
 import {
   AGENT_PROVIDER_CAPABILITIES,
@@ -26,7 +26,6 @@ describe('agent provider descriptors', () => {
       'claude-code': 'claude-hooks',
       codex: 'none',
       opencode: 'none',
-      gemini: 'none',
       pi: 'none',
       kimi: 'none',
       antigravity: 'none',
@@ -47,7 +46,7 @@ describe('agent provider descriptors', () => {
 
   it('derives the terminal activity shim set from the capability', () => {
     const shim = AGENT_PROVIDER_IDS.filter(id => isTerminalAgentShimProvider(id))
-    expect(shim).toEqual(['claude-code', 'codex', 'pi', 'antigravity'])
+    expect(shim).toEqual(['claude-code', 'codex', 'opencode', 'pi', 'kimi', 'antigravity'])
     for (const value of ['constructor', 'Codex', '', null, 3]) {
       expect(isTerminalAgentShimProvider(value)).toBe(false)
     }

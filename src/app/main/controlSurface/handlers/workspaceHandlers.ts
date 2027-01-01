@@ -10,7 +10,7 @@ import {
 import { createAppError } from '../../../../shared/errors/appError'
 import type { ControlSurface } from '../controlSurface'
 import { registerOperation } from '../registerOperation'
-import { findWorkspaceRootRefusal } from '../../../../contexts/workspace/infrastructure'
+import { findWorkspaceRootRefusal } from '../../../../contexts/workspace/infrastructure/approval/workspaceRootGuard'
 
 export async function assertApprovableWorkspaceRoot(
   rootPath: string,

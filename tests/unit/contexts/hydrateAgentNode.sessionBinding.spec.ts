@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import type { Node } from '@xyflow/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { hydrateAgentNode } from '../../../src/contexts/agent/presentation/renderer/hydrateAgentNode'
@@ -94,7 +95,7 @@ describe('legacy local agent hydration binding', () => {
     expect(spawn).not.toHaveBeenCalled()
   })
 
-  it.each(['codex', 'gemini', 'opencode', 'kimi', 'pi'] as const)(
+  it.each(['codex', 'opencode', 'kimi', 'pi'] as const)(
     'leaves a new %s launch unverified until its authoritative observation arrives',
     async provider => {
       const hydrated = await hydrateAgentNode({

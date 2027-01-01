@@ -28,7 +28,10 @@ import { resolveShellCommandFinishedMarker } from '../../../shared/terminal/shel
 import { PtyHostForegroundObservationScheduler } from './foregroundObservationScheduler'
 import { WindowsConsoleGeometryObserver } from './windowsConsoleObserver'
 import { WindowsPtyResizeOwner } from './windowsPtyResizeOwner'
+import { systemErrorFields } from '../../../shared/errors/systemErrorFields'
+import { surviveLostOutputReader } from '../../../shared/runtime/lostOutputReader'
 
+surviveLostOutputReader()
 const parentPort = resolvePtyHostParentPort()
 parentPort.start()
 const hostInstanceId = crypto.randomUUID()
@@ -134,7 +137,7 @@ const respondError = (requestType: 'spawn' | 'resize', requestId: string, error:
     hostInstanceId,
     requestId,
     ok: false,
-    error: { ...(name ? { name } : {}), message },
+    error: { ...(name ? { name } : {}), message, ...systemErrorFields(error) },
   })
 }
 

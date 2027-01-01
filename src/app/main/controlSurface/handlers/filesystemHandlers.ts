@@ -1,8 +1,10 @@
 import {
+  filesystemCanonicalPathOperation,
   filesystemReadFileBytesOperation,
   filesystemCreateDirectoryOperation,
   filesystemCopyEntryOperation,
   filesystemMoveEntryOperation,
+  filesystemMutationCapabilitiesOperation,
   filesystemRenameEntryOperation,
   filesystemDeleteEntryOperation,
 } from '../../../../shared/contracts/controlSurface/operations/domains/filesystem'
@@ -14,9 +16,11 @@ import {
   filesystemStatOperation,
   filesystemWriteFileTextOperation,
 } from '../../../../shared/contracts/controlSurface/operations/domains/filesystem'
+import { MAX_FILE_BYTES_IN_ANSWER } from '../../../../shared/contracts/controlSurface/fileContent'
 import { FILE_MUTATION_CAPABILITIES } from '../../../../contexts/filesystem/domain'
 import { fileURLToPath } from 'node:url'
 import type { ControlSurface } from '../controlSurface'
+import { resolveApprovedCanonicalPath } from '../topology/mountCanonicalRoot'
 import type { ApprovedWorkspaceStore } from '../../../../contexts/workspace/infrastructure/approval/ApprovedWorkspaceStore'
 import { createAppError } from '../../../../shared/errors/appError'
 import { createLocalFileSystemPort } from '../../../../contexts/filesystem/infrastructure'
@@ -45,9 +49,7 @@ export function registerFilesystemHandlers(
     deleteEntry?: (uri: string) => Promise<void>
   },
 ): void {
-  controlSurface.register('filesystem.mutationCapabilities', {
-    kind: 'query',
-    validate: () => undefined,
+  registerOperation(controlSurface, filesystemMutationCapabilitiesOperation, {
     handle: async () => FILE_MUTATION_CAPABILITIES,
     defaultErrorCode: 'common.unexpected',
   })
@@ -73,6 +75,13 @@ export function registerFilesystemHandlers(
     }
   }
 
+  registerOperation(controlSurface, filesystemCanonicalPathOperation, {
+    handle: async (_ctx, payload): Promise<{ path: string }> => ({
+      path: await resolveApprovedCanonicalPath(deps.approvedWorkspaces, payload.path),
+    }),
+    defaultErrorCode: 'common.unexpected',
+  })
+
   registerOperation(controlSurface, filesystemReadFileTextOperation, {
     handle: async (_ctx, payload): Promise<ReadFileTextResult> => {
       await assertApprovedUri(payload.uri, 'filesystem.readFileText uri is outside approved roots')
@@ -84,7 +93,7 @@ export function registerFilesystemHandlers(
   registerOperation(controlSurface, filesystemReadFileBytesOperation, {
     handle: async (_ctx, payload): Promise<ReadFileBytesResult> => {
       await assertApprovedUri(payload.uri, 'filesystem.readFileBytes uri is outside approved roots')
-      return await readFileBytesUseCase(port, payload)
+      return await readFileBytesUseCase(port, payload, { maxBytes: MAX_FILE_BYTES_IN_ANSWER })
     },
     defaultErrorCode: 'common.unexpected',
   })

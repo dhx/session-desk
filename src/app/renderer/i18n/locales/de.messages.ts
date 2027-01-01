@@ -178,4 +178,10 @@ export const deMessages = {
     'Nicht unterstützter Bildtyp. Verwende PNG, JPEG, WebP, GIF oder AVIF.',
   canvasImageTooLarge: 'Das Bild ist zu groß (max. {{maxMb}} MB).',
   canvasImageImportFailed: 'Bild konnte nicht importiert werden: {{message}}',
+  workerRequestTimedOut:
+    'Der Worker hat nicht rechtzeitig geantwortet. Versuche es erneut oder prüfe die Verbindung zu ihm.',
+  workerRequestOutcomeUnknown:
+    'Der Worker hat nicht rechtzeitig geantwortet. Die Änderung wurde vielleicht ausgeführt: prüfe das, bevor du sie wiederholst.',
+  fileTooLargeToRead: 'Diese Datei ist zu groß, um sie hier zu öffnen.',
+  agentSessionSwitchIncomplete: 'Der Agent hat diese Session nicht geöffnet.',
 } as const

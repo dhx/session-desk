@@ -88,6 +88,9 @@
 - 生成器在 `src/shared/design/`：明暗、底色色相与彩度、强调色、对比度四个输入生成 12 阶色阶、
   窗口类别色族、标记与状态色、终端 ANSI 调色板和玻璃参数。正文与次要文字不低于 4.5:1、
   图形不低于 3:1（含玻璃叠在像素背景上的最坏情况），由 `tests/unit/shared/design/` 断言。
+- 收起卡片的色阶也由生成器产出（`themeCardTokens.ts`）：每种卡片色调（ai、shell、plan、knowledge、
+  media、neutral、waiting、failed）一组 `--cove-card-<tone>-0..5` 像素阶和一个 `--cove-card-<tone>-plate`
+  底板色，深浅外观各一份；卡片组件只读这些 token，不自己混色。
 - `styles/themes/generated/<family>.css` 由 `pnpm design:tokens` 生成，禁止手改；单测比对生成结果，
   文件过期时 CI 失败。改生成器后重新运行该命令并提交生成文件。
 - 生成的 token 作用在 `:root[data-cove-family='<id>'][data-cove-theme='dark|light']` 上，并完整映射
@@ -211,8 +214,11 @@
   标签行右侧的操作（例如提示词模板按钮）放在 `labelAccessory`。输入框本身仍是 `.cove-field`。
 - 设置页的每一行用 `SettingRow`：一个表单控件放在 `control`，行标签就是它的 `<label>`，说明通过
   `aria-describedby` 提供；只读的值或一组操作按钮放在 `value`，整行成为以标签命名的 `group`。
-  行里的控件只用 `Toggle`、`SegmentedControl`、`CoveSelect`、`NumberInput`（带单位的数字框，
-  单位也加入描述）。`CoveSelect` 在行里的名称是「行标签 + 当前值」（例如「显示语言 English」）。
+  行里的控件只用 `Toggle`、`SegmentedControl`、`CoveSelect`、`BoundedNumberInput`（带单位的数字框，
+  单位也加入描述）。`BoundedNumberInput` 用于边输入边生效的数字设置：未输完或超出范围的文字只留在框内，
+  范围内的值立即提交，离开输入框、按 Enter 或输入框被移除（例如 Escape 关闭设置页）时收敛到范围内，
+  清空则恢复原值。需要另点保存的数字用
+  `NumberInput`，它只持有文字。`CoveSelect` 在行里的名称是「行标签 + 当前值」（例如「显示语言 English」）。
   设置页里 `SettingRow` 与旧的 `.settings-panel__row` 版式一致，迁移不改变像素。
 - 窗口标题栏用 `WindowHeader`（`workspace/.../components/shared/`），顺序固定：标记圆点、类别图块、
   标题（13px / 500）、状态、本类操作、折叠、关闭。各窗口只填这些位置，不自己排版。

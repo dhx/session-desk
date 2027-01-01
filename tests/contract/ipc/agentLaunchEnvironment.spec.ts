@@ -2,7 +2,8 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { registerAgentIpcHandlers } from '../../../src/contexts/agent/presentation/main-ipc/register'
 import type { PtyRuntime } from '../../../src/contexts/terminal/presentation/main-ipc/runtime'
-import { AGENT_PROVIDER_IDS, type AgentProviderId } from '../../../src/shared/contracts/dto'
+import type { AgentProviderId } from '../../../src/shared/contracts/dto'
+import { AGENT_PROVIDER_IDS } from '../../../src/shared/contracts/dto/agent'
 import { IPC_CHANNELS } from '../../../src/shared/contracts/ipc'
 import { createInMemoryPersistenceStore } from '../controlSurface/controlSurfaceHttpServer.sessionStreaming.testUtils'
 import { invokeHandledIpc } from './ipcTestUtils'
@@ -74,10 +75,15 @@ afterEach(() => {
 
 async function launch(provider: AgentProviderId, env?: Record<string, string>) {
   const spawn = vi.fn(async (_input: unknown) => ({ sessionId: 'child' }))
+  const { createAgentMainIpcPorts } =
+    await import('../../../src/contexts/agent/infrastructure/mainIpc/createAgentMainIpcPorts')
   const registration = registerAgentIpcHandlers(
     { spawnSession: spawn } as unknown as PtyRuntime,
     { isPathApproved: async () => true } as never,
-    async () => createInMemoryPersistenceStore(),
+    createAgentMainIpcPorts({
+      getUserDataPath: () => process.cwd(),
+      getPersistenceStore: async () => createInMemoryPersistenceStore(),
+    }),
   )
   try {
     await invokeHandledIpc(fixture.handlers.get(IPC_CHANNELS.agentLaunch), null, {
