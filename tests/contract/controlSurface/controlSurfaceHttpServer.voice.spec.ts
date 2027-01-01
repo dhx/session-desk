@@ -8,8 +8,8 @@ import { createApprovedWorkspaceStoreForPath } from '../../../src/contexts/works
 import {
   MAX_TRANSCRIBE_BYTES,
   MAX_SPEAK_TEXT_BYTES,
-  SPEECH_FRAME_HEADER_BYTES,
 } from '../../../src/contexts/voice/presentation/worker/voiceRoutes'
+import { SPEECH_FRAME_HEADER_BYTES } from '../../../src/shared/voice/voiceWire'
 import { createInMemoryPersistenceStore } from './controlSurfaceHttpServer.sessionStreaming.testUtils'
 
 const TOKEN = 'voice-routes-secret'

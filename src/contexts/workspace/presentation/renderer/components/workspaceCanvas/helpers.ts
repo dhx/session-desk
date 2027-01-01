@@ -18,7 +18,6 @@ import { providerTitlePrefix } from '../../utils/agentTitle'
 import { TASK_PRIORITIES } from './constants'
 import { resolveBoundsCenter, resolveNodeFitZoom } from './nodeFocusZoom'
 
-export { resolveNodeFitZoom } from './nodeFocusZoom'
 import { isOtherDirectory, resolveWindowDirectories } from './windowDirectory'
 import type { TrackpadGestureAction, TrackpadGestureTarget } from './types'
 

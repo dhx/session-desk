@@ -4,10 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TerminalNodeData } from '../../../src/contexts/workspace/presentation/renderer/types'
 // Binds the app state port that the canvas helpers read.
 import '../../../src/app/renderer/shell/store/useAppStore'
-import {
-  focusNodeInViewport,
-  resolveNodeFitZoom,
-} from '../../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/helpers'
+import { focusNodeInViewport } from '../../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/helpers'
+import { resolveNodeFitZoom } from '../../../src/contexts/workspace/presentation/renderer/components/workspaceCanvas/nodeFocusZoom'
 
 const HEADER_HEIGHT = 40
 const CANVAS_WIDTH = 1000
