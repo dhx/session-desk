@@ -2,11 +2,12 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { PluginManifest } from '../../domain/pluginTypes'
 import { PluginNodeHeaderActions } from './PluginNodeHeaderActions'
-import { resetPluginNodeHeaderPollers } from './pluginNodeHeaderStore'
+import { resetPluginNodeHeaderPollersForTests } from './pluginNodeHeaderStore'
 
 const mocks = vi.hoisted(() => ({
   invoke: vi.fn(),
   plugins: [] as PluginManifest[],
+  appStateReads: 0,
   state: { activeWorkspaceId: 'project-1', agentSettings: {} } as Record<string, unknown>,
 }))
 vi.mock('./usePluginRegistry', () => ({
@@ -19,15 +20,19 @@ vi.mock('@app/renderer/i18n', () => ({
     t: (key: string, params?: { title?: string }) => `${key}:${params?.title ?? ''}`,
   }),
 }))
-vi.mock('@app/renderer/shell/store/useAppStore', () => ({
-  useAppStore: (select: (state: Record<string, unknown>) => unknown) => select(mocks.state),
+vi.mock('@app/renderer/appStatePort/appStatePort', () => ({
+  useAppState: (select: (state: Record<string, unknown>) => unknown) => {
+    mocks.appStateReads += 1
+    return select(mocks.state)
+  },
 }))
 
 const button = () => screen.getByTestId('terminal-node-plugin-link-board-card')
 
 beforeEach(() => {
-  resetPluginNodeHeaderPollers()
+  resetPluginNodeHeaderPollersForTests()
   mocks.invoke.mockReset()
+  mocks.appStateReads = 0
   mocks.state = { activeWorkspaceId: 'project-1', agentSettings: {} }
   window.opencoveApi = { controlSurface: { invoke: mocks.invoke } } as never
   mocks.plugins = [
@@ -48,7 +53,7 @@ beforeEach(() => {
   ]
 })
 afterEach(() => {
-  resetPluginNodeHeaderPollers()
+  resetPluginNodeHeaderPollersForTests()
   vi.restoreAllMocks()
 })
 
@@ -117,4 +122,11 @@ it('keeps the button disabled when the plugin fails', async () => {
   render(<PluginNodeHeaderActions nodeId="node-1" />)
   await waitFor(() => expect(mocks.invoke).toHaveBeenCalledOnce())
   expect(button()).toHaveProperty('disabled', true)
+})
+
+it('reads no app state in a window while no plugin declares a header button', () => {
+  mocks.plugins = mocks.plugins.map(plugin => ({ ...plugin, nodeHeader: [] }))
+  const { container } = render(<PluginNodeHeaderActions nodeId="node-1" />)
+  expect(container).toBeEmptyDOMElement()
+  expect(mocks.appStateReads).toBe(0)
 })

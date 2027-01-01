@@ -24,6 +24,23 @@ export function listVoiceBossAgents(workspaces: readonly WorkspaceState[]): Voic
   )
 }
 
+/** Whether two lists name the same agents, so a canvas write that changes none renders nothing. */
+export function isSameVoiceBossAgents(
+  a: readonly VoiceBossAgent[],
+  b: readonly VoiceBossAgent[],
+): boolean {
+  return (
+    a.length === b.length &&
+    a.every(
+      (agent, index) =>
+        agent.nodeId === b[index].nodeId &&
+        agent.sessionId === b[index].sessionId &&
+        agent.title === b[index].title &&
+        agent.workspaceName === b[index].workspaceName,
+    )
+  )
+}
+
 /** Agent TUIs need a beat between pasted text and Enter, or they treat Enter as part of the paste. */
 const SUBMIT_DELAY_MS = 300
 const FINAL_MESSAGE_ATTEMPTS = 5

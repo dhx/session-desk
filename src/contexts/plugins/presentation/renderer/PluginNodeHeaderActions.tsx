@@ -1,5 +1,5 @@
 import { useCallback, useSyncExternalStore, type JSX } from 'react'
-import { useAppStore } from '@app/renderer/shell/store/useAppStore'
+import { useAppState } from '@app/renderer/appStatePort/appStatePort'
 import { useTranslation } from '@app/renderer/i18n'
 import { IconButton } from '@app/renderer/components/ui/IconButton'
 import { isPluginContributionEnabled } from '@contexts/settings/domain'
@@ -65,19 +65,28 @@ function PluginNodeHeaderButton({
  * shell runs in the window: whether one is enabled is only the plugin's answer for this node.
  */
 export function PluginNodeHeaderActions({ nodeId }: { nodeId: string }): JSX.Element | null {
-  const projectId = useAppStore(state => state.activeWorkspaceId)
-  const settings = useAppStore(state => state.agentSettings)
   const { plugins } = usePluginRegistry()
+  // Every window header renders this; only windows with a button to show subscribe to app state.
+  const declaring = plugins.filter(
+    plugin => plugin.enabled !== false && plugin.status === 'ready' && plugin.nodeHeader?.length,
+  )
+  return declaring.length ? <DeclaredNodeHeaderActions nodeId={nodeId} plugins={declaring} /> : null
+}
+
+function DeclaredNodeHeaderActions({
+  nodeId,
+  plugins,
+}: {
+  nodeId: string
+  plugins: PluginManifest[]
+}): JSX.Element | null {
+  const projectId = useAppState(state => state.activeWorkspaceId)
+  const settings = useAppState(state => state.agentSettings)
   if (!projectId) {
     return null
   }
   const buttons = plugins
-    .filter(
-      plugin =>
-        plugin.enabled !== false &&
-        plugin.status === 'ready' &&
-        isPluginContributionEnabled(settings, plugin.id, 'nodeHeader'),
-    )
+    .filter(plugin => isPluginContributionEnabled(settings, plugin.id, 'nodeHeader'))
     .flatMap(plugin => (plugin.nodeHeader ?? []).map(button => ({ plugin, button })))
   if (!buttons.length) {
     return null

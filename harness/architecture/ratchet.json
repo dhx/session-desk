@@ -463,11 +463,7 @@
     "src/contexts/worktree/presentation/renderer/windows/useSpaceWorktreeDerivedState.ts": 2,
     "src/contexts/worktree/presentation/renderer/windows/useSpaceWorktreeSuggestNames.ts": 1
   },
-  "architecture.layerDependency": {
-    "src/contexts/plugins/presentation/renderer/PluginNodeHeaderActions.tsx": 1,
-    "src/contexts/voice/presentation/renderer/useVoiceAssistant.ts": 1,
-    "src/contexts/voice/presentation/renderer/VoiceAssistant.tsx": 1
-  },
+  "architecture.layerDependency": {},
   "architecture.variantLiteralDecision.agentProvider": {
     "src/app/main/controlSurface/handlers/agentLaunchEnvironment.ts": 1,
     "src/app/main/controlSurface/handlers/agentLaunchStartupObservation.ts": 1,

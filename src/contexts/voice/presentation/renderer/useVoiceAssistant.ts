@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { AgentSettings } from '@contexts/settings/domain'
 import { isModifierCode, resolveCommandKeybinding, type KeyChord } from '@contexts/settings/domain'
-import { useAppStore } from '@app/renderer/shell/store/useAppStore'
 import { getPtyEventHub } from '@app/renderer/shell/utils/ptyEventHub'
 import type { VoiceEngineStatus, VoiceLanguage } from '@shared/contracts/dto'
 import {
@@ -10,7 +9,7 @@ import {
 } from '../../application/voiceTurnController'
 import { resolveReplyLanguage } from '@contexts/settings/domain'
 import { IDLE_VOICE_TURN, type VoiceTurnState } from '../../domain/voiceTurn'
-import { askBoss, listVoiceBossAgents, type VoiceBossAgent } from './bossChannel'
+import { askBoss, type VoiceBossAgent } from './bossChannel'
 import { createMicRecorder } from './micRecorder'
 import { createSpeechPlayer } from './speechPlayer'
 import { getPlatform, getVoiceBridge } from './voiceApi'
@@ -32,11 +31,13 @@ export interface VoiceAssistantView {
   hold: VoiceHoldControls | null
 }
 
-function findBoss(bossNodeId: string | null): VoiceBossAgent | null {
+function findBoss(
+  agents: readonly VoiceBossAgent[],
+  bossNodeId: string | null,
+): VoiceBossAgent | null {
   if (!bossNodeId) {
     return null
   }
-  const agents = listVoiceBossAgents(useAppStore.getState().workspaces)
   return agents.find(agent => agent.nodeId === bossNodeId) ?? null
 }
 
@@ -73,11 +74,14 @@ function releasesChord(event: KeyboardEvent, chord: KeyChord): boolean {
  */
 export function useVoiceAssistant(
   settings: Pick<AgentSettings, 'voice' | 'keybindings'>,
+  agents: readonly VoiceBossAgent[],
 ): VoiceAssistantView {
   const bridge = useMemo(() => getVoiceBridge(), [])
   const enabled = settings.voice.enabled && bridge !== null
   const voiceRef = useRef(settings.voice)
   voiceRef.current = settings.voice
+  const agentsRef = useRef(agents)
+  agentsRef.current = agents
 
   const [turn, setTurn] = useState<VoiceTurnState>(IDLE_VOICE_TURN)
   const [engine, setEngine] = useState<VoiceEngineStatus>({ state: 'idle' })
@@ -126,7 +130,7 @@ export function useVoiceAssistant(
       // Ask in German, hear German back; unless the settings fix the reply language.
       replyLanguage: heard => resolveReplyLanguage(voiceRef.current.language, heard),
       askBoss: (prompt, signal, onSent) => {
-        const boss = findBoss(voiceRef.current.bossNodeId)
+        const boss = findBoss(agentsRef.current, voiceRef.current.bossNodeId)
         if (!boss) {
           return Promise.reject(new Error('The boss agent is gone.'))
         }
@@ -136,7 +140,7 @@ export function useVoiceAssistant(
         })
       },
       speak: (text, language, signal) => speakReply(bridge, text, language, signal),
-      hasBoss: () => findBoss(voiceRef.current.bossNodeId) !== null,
+      hasBoss: () => findBoss(agentsRef.current, voiceRef.current.bossNodeId) !== null,
       shouldSpeakReplies: () => voiceRef.current.speakReplies,
       createTurnId: () => crypto.randomUUID(),
       now: () => performance.now(),

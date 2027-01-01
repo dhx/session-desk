@@ -30,7 +30,6 @@
     "src/contexts/issueReport/application/IssueReportDocument.ts": 1,
     "src/contexts/plugins/domain/pluginDistributionValidation.ts": 3,
     "src/contexts/plugins/domain/pluginTypes.ts": 1,
-    "src/contexts/plugins/presentation/renderer/pluginNodeHeaderStore.ts": 1,
     "src/contexts/plugins/presentation/renderer/usePluginEnabled.ts": 1,
     "src/contexts/settings/application/homeWorkerConfigurationPolicy.ts": 3,
     "src/contexts/settings/domain/agentSettings.providerMeta.ts": 1,

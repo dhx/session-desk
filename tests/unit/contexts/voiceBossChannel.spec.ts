@@ -7,7 +7,8 @@ const api = vi.hoisted(() => ({
 }))
 vi.mock('../../../src/contexts/voice/presentation/renderer/voiceApi', () => api)
 
-const { askBoss } = await import('../../../src/contexts/voice/presentation/renderer/bossChannel')
+const { askBoss, isSameVoiceBossAgents } =
+  await import('../../../src/contexts/voice/presentation/renderer/bossChannel')
 
 const boss = { nodeId: 'node-1', sessionId: 'session-1', title: 'Boss', workspaceName: 'W' }
 
@@ -137,5 +138,20 @@ describe('askBoss', () => {
     await vi.advanceTimersByTimeAsync(300)
     hub.exit()
     expect(await settled).toBeInstanceOf(Error)
+  })
+})
+
+describe('isSameVoiceBossAgents', () => {
+  it('ignores a new list of the same agents and notices every change voice shows or uses', () => {
+    expect(isSameVoiceBossAgents([boss], [{ ...boss }])).toBe(true)
+    expect(isSameVoiceBossAgents([boss], [])).toBe(false)
+    for (const change of [
+      { nodeId: 'node-2' },
+      { sessionId: 'session-2' },
+      { title: 'Renamed' },
+      { workspaceName: 'Other' },
+    ]) {
+      expect(isSameVoiceBossAgents([boss], [{ ...boss, ...change }])).toBe(false)
+    }
   })
 })

@@ -130,8 +130,8 @@ export function readPluginNodeHeader(
   return pollers.get(pluginNodeHeaderKey(plugin, buttonId, projectId))?.state ?? EMPTY
 }
 
-/** Test seam: forget every poller. */
-export function resetPluginNodeHeaderPollers(): void {
+/** @internal Test seam: forget every poller. */
+export function resetPluginNodeHeaderPollersForTests(): void {
   pollers.forEach(poller => poller.timer && clearInterval(poller.timer))
   pollers.clear()
 }
