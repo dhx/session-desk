@@ -1,5 +1,6 @@
 import { isRecord, normalizeBoolean, normalizeTextValue } from './settingsNormalization'
-import { VOICE_LANGUAGES, type VoiceLanguage } from '../../../shared/contracts/dto'
+import { type VoiceLanguage } from '../../../shared/contracts/dto'
+import { VOICE_LANGUAGES } from '../../../shared/contracts/dto/voice'
 
 export const VOICE_ENGINE_IDS = ['local', 'openai-realtime'] as const
 export type VoiceEngineId = (typeof VOICE_ENGINE_IDS)[number]

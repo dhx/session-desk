@@ -347,8 +347,9 @@ that does not advertise `controlSurfaceInputsV2` is sent the write without these
 selection was checked when it was read. Whether the Worker advertises it is itself read before the
 write: when that read gets no answer, the write is not sent (a Worker that answers without the
 flag, or does not know the read, is the older Worker above). `terminal stop` sends
-`session.stopNode` per terminal, which is bound to the session it read (`sessionId`), and does not
-take these fields.
+`session.stopNode` per terminal, which is bound to the session it read (`sessionId`) and takes these
+fields too: a terminal renamed or moved after the listing is refused (`Nothing was changed.`, a
+failed row) and its process keeps running.
 
 In the CLI a refused row keeps the Worker's sentence and adds `error.reason` (`node delete`,
 `node update`, `agent stop`); `node move` moves all of its targets or none. A refusal of the whole
@@ -435,7 +436,9 @@ order, as the app's Arrange does. When a Space cannot grow inside its parent it 
 and is arranged within it (`Notice: there is no room to grow the Space inside its parent, so it
 kept its size and was arranged within it.`); when its content does not fit that size nothing is
 arranged (`… and its content does not fit its size, so nothing was arranged.`). A dry run
-reports the same. A child Space is never left outside its parent: arranging a
+reports the same. Collapsed windows are arranged as cards, one block per container, the same way
+as in the app; they keep their window size for when they are expanded. A child Space is never left
+outside its parent: arranging a
 Space packs its child Spaces first, each as one unresized block moved with everything in it, then
 its own windows; arranging the canvas moves each top-level Space whole (its inside kept, only
 shifted). A child that grows when arranged makes room in its parent (the parent's other content
@@ -480,7 +483,8 @@ only when the canvas is already arranged. `spaces` lists Spaces whose boundary c
   and app-restart recovery); omitted, the agent follows Settings. `node update` cannot change it.
 - Terminal: create spawns through `pty.spawn` or `pty.spawnInMount`; `command` runs in the given
   or default shell; a failed spawn persists nothing (`terminal.spawn_failed`, "…could not be
-  started; nothing was created.", retryable).
+  started; nothing was created.", retryable). A `command` that ends at once did start: the node is
+  created and reads as exited with its exit code.
 - Names: a nonblank `--title` on create fixes the name; omitted or blank keeps automatic titles.
   A rename needs a nonblank title, is trimmed and shown literally (a provider prefix you type is
   kept), and can come with a frame; a frame-only update keeps the name. Fixed names are stored by

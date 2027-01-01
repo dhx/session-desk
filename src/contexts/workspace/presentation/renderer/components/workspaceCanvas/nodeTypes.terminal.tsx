@@ -2,15 +2,21 @@ import React, { useCallback, type ReactElement } from 'react'
 import { useStore, useStoreApi, type Node } from '@xyflow/react'
 import type { TerminalClientDisplayCalibration } from '@contexts/settings/domain/terminalDisplayCalibration'
 import type { LabelColor } from '@shared/types/labelColor'
+import { useTranslation } from '@app/renderer/i18n'
 import { TerminalNode } from '../TerminalNode'
 import { WorkspaceDocumentNavigationContext } from './WorkspaceDocumentNavigationContext'
 import { useScrollbackStore } from '../../store/useScrollbackStore'
 import type { TerminalNodeData } from '../../types'
 import { isResumeSessionBindingVerified } from '../../utils/agentResumeBinding'
 import { resolveAgentPresentation } from '../../utils/agentPresentation'
-import { findLinkedTaskTitleForAgent, resolveAgentDisplayLabel } from '../../utils/agentTitle'
+import {
+  findLinkedTaskTitleForAgent,
+  resolveAgentDisplayLabel,
+  resolveAgentTitlePresentation,
+} from '../../utils/agentTitle'
 import { readNodePositionFromStoreState } from './nodePosition'
 import { useCanvasNodeCommands } from './nodeTypes.context'
+import { resolveDirectoryMismatch } from './windowDirectory'
 
 function WorkspaceCanvasTerminalNodeTypeComponent({
   data,
@@ -31,6 +37,7 @@ function WorkspaceCanvasTerminalNodeTypeComponent({
   terminalDisplayCalibration: TerminalClientDisplayCalibration | null
   terminalTransparentBackground: boolean
 }): ReactElement {
+  const { t } = useTranslation()
   const documentNavigation = React.useContext(WorkspaceDocumentNavigationContext)
   const commands = useCanvasNodeCommands()
   const windowCommands = commands.window
@@ -128,6 +135,10 @@ function WorkspaceCanvasTerminalNodeTypeComponent({
         documentNavigation?.openFileLink(id, request) ?? Promise.resolve(false)
       }
       title={resolvedTitle}
+      // A window linked to a task shows the task's title: no session title states apply.
+      titlePresentation={
+        linkedTaskTitle ? null : resolveAgentTitlePresentation(data, t('common.defaultModel'))
+      }
       kind={data.kind}
       isAgentPresentation={isAgentTreated}
       labelColor={labelColor}
@@ -157,24 +168,7 @@ function WorkspaceCanvasTerminalNodeTypeComponent({
       agentHookInstallState={presentation.observation?.hookInstallState ?? null}
       blockedReason={presentation.observation?.blockedReason}
       agentStateDegraded={presentation.observation?.degraded === true}
-      directoryMismatch={
-        data.kind === 'agent' &&
-        data.agent?.expectedDirectory &&
-        data.agent.expectedDirectory !== data.agent.executionDirectory
-          ? {
-              executionDirectory: data.agent.executionDirectory,
-              expectedDirectory: data.agent.expectedDirectory,
-            }
-          : data.kind === 'terminal' &&
-              data.executionDirectory &&
-              data.expectedDirectory &&
-              data.expectedDirectory !== data.executionDirectory
-            ? {
-                executionDirectory: data.executionDirectory,
-                expectedDirectory: data.expectedDirectory,
-              }
-            : null
-      }
+      directoryMismatch={resolveDirectoryMismatch(data)}
       lastError={data.lastError}
       recoveryIssue={data.recoveryIssue ?? null}
       getPosition={getNodePosition}
@@ -192,6 +186,13 @@ function WorkspaceCanvasTerminalNodeTypeComponent({
         isAgentTreated
           ? async () => {
               await terminalCommands.copyLastAgentMessage(id)
+            }
+          : undefined
+      }
+      onStartNewSession={
+        data.agent
+          ? async () => {
+              await terminalCommands.startNewAgentSession(id)
             }
           : undefined
       }

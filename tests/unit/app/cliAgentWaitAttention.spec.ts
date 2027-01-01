@@ -181,8 +181,7 @@ it.each([true, false])(
       : expect(pending).resolves.toMatchObject({ turnId: active.id, outcome: 'failed' })
     await vi.waitFor(() => expect(f.streams).toHaveLength(1))
     if (!matching) {
-      const event = f.event('a', 'idle', true)
-      event.endedTurn = active
+      const event = f.event('a', 'idle', active)
       f.streams[0].send(event)
     }
     await assertion
@@ -293,8 +292,7 @@ it('exact through-waiting continues to its selected end', async () => {
   })
   const pending = f.wait()
   await vi.waitFor(() => expect(f.streams).toHaveLength(1))
-  const event = f.event('a', 'idle', true)
-  event.endedTurn = active
+  const event = f.event('a', 'idle', active)
   f.streams[0].send(event)
   await expect(pending).resolves.toMatchObject({ turnId: active.id, outcome: 'failed' })
 })
@@ -317,8 +315,7 @@ it('exact waiting end evidence wins at the same cursor as a newer waiting turn',
   const f = setup([{ ...snapshot(), turn: active }], { turnId: active.id, until: undefined })
   const pending = f.wait()
   await vi.waitFor(() => expect(f.streams).toHaveLength(1))
-  const event = f.event('a', 'waiting', true)
-  event.endedTurn = active
+  const event = f.event('a', 'waiting', active)
   event.snapshot.turn = { ...active, id: 'newer' }
   f.streams[0].send(event)
   await expect(pending).resolves.toMatchObject({
@@ -365,8 +362,7 @@ it('reports the first fulfilling completion even when A completes another turn b
   await vi.waitFor(() => expect(f.streams).toHaveLength(1))
   const first = f.event('a', 'idle', true)
   f.streams[0].send(first)
-  const newer = f.event('a', 'idle', true)
-  newer.endedTurn = { ...active, id: 'newer' }
+  const newer = f.event('a', 'idle', { ...active, id: 'newer' })
   newer.snapshot.turnOutcome = 'completed'
   f.streams[0].send(newer)
   f.streams[0].send(f.event('b', 'idle', true))
@@ -410,4 +406,16 @@ it('keeps dialog summaries out of exited error details', async () => {
   expect(
     exitedError.details.targets.every((target: object) => !Object.hasOwn(target, 'blockedSummary')),
   ).toBe(true)
+})
+it('tells an exited wait that waiting again will not help, and a waiting one to ask the user', async () => {
+  const exited = await setup([snapshot('a', 'exited')])
+    .wait()
+    .catch(error => error)
+  expect(exited.hint).toContain('waiting again will not change that')
+  expect(exited.hint).toContain('agent restart')
+  expect(exited.hint).not.toContain('Ask the user')
+  const waiting = await setup([snapshot('a', 'waiting')])
+    .wait()
+    .catch(error => error)
+  expect(waiting.hint).toContain('Ask the user to resolve it in OpenCove')
 })

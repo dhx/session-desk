@@ -14,7 +14,7 @@ import { createTerminalSpawnApplicationError } from '../../shared/errors/termina
 import {
   buildPowerShellExecLaunch,
   findProfileById,
-  inferLegacyRuntimeKind,
+  inferRuntimeKindFromShell,
   isBashLikeWindowsCommand,
   isPowerShellCommand,
   loadWindowsProfiles,
@@ -224,8 +224,7 @@ export class TerminalProfileResolver {
         cwd: resolveWindowsHostCwd(input.cwd, this.deps.homeDir().trim(), this.deps.processCwd()),
         env,
         profileId: null,
-        // @compat terminal-profile-legacy-runtime-kind
-        runtimeKind: inferLegacyRuntimeKind(input.shell, this.deps.platform),
+        runtimeKind: inferRuntimeKindFromShell(input.shell, this.deps.platform),
       }
     }
 

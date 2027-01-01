@@ -40,6 +40,7 @@ import {
   readJsonBody,
   sendJson,
 } from './http/httpJson'
+import { answerProgress, sendInvokeResult } from './http/invokeAnswer'
 import { resolveRequestAuth, type RequestAuth } from './http/requestAuth'
 import { responseForCaller } from './http/sessionGrantResultRedaction'
 import { type SyncEventPayload } from './http/syncSse'
@@ -565,6 +566,7 @@ export function createControlSurfaceHttpRequestHandler(
             requestAuth,
             signal: caller.signal,
             assertActive: caller.assertActive,
+            reportProgress: answerProgress(res, request),
           },
           request,
         )
@@ -574,7 +576,7 @@ export function createControlSurfaceHttpRequestHandler(
       // The one place a result leaves to its caller: a grant never reads a provider resume id.
       const sent = responseForCaller(requestAuth, request.id, result)
       recordGrantActivity(deps, requestAuth, request, sent, titles)
-      sendJson(res, 200, sent)
+      await sendInvokeResult(res, request, sent)
     } catch (error) {
       sendJson(res, 400, {
         __opencoveControlEnvelope: true,

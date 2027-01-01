@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { randomUUID } from 'node:crypto'
 import { expect, it, vi } from 'vitest'
 import {
@@ -217,4 +218,23 @@ it('keeps automatic session naming enabled when neither side is pinned', () => {
   expect(
     mergePersistedAppStates(f.ancestor, f.local, f.ancestor).workspaces[0].nodes[0],
   ).toMatchObject({ title: 'codex · Late session title', titlePinnedByUser: false })
+})
+
+it('keeps a cleared name cleared when the other side still has the old pin', async () => {
+  const f = fixture()
+  await updateNodeForNodeControl({
+    store: f.store,
+    input: { kind: 'agent', nodeId: f.id, title: 'Lead' },
+  })
+  const pinned = f.latest()
+  const local = structuredClone(pinned)
+  Object.assign(local.workspaces[0].nodes[0], {
+    title: 'codex · Late session title',
+    titlePinnedByUser: false,
+    titleIsLiteral: false,
+  })
+  expect(mergePersistedAppStates(pinned, local, pinned).workspaces[0].nodes[0]).toMatchObject({
+    title: 'codex · Late session title',
+    titlePinnedByUser: false,
+  })
 })

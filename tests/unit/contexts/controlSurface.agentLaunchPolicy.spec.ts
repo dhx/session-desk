@@ -104,11 +104,9 @@ function setup(settings: Record<string, unknown>) {
 const bypassFlagByProvider = {
   'claude-code': '--dangerously-skip-permissions',
   codex: '--dangerously-bypass-approvals-and-sandbox',
-  gemini: '--yolo',
   kimi: '--auto',
 } as const
 
-const resumeOnlyProviders = new Set<string>(['gemini'])
 const policies = ['deny', 'setting', 'allow'] as const
 const settingValues = [false, true] as const
 const payloadValues = [null, false, true] as const
@@ -157,10 +155,7 @@ describe('session.launchAgent full access policy', () => {
           cwd: '/repo',
           prompt: '',
           provider,
-          // Gemini cannot be picked for new launches in this build, only resumed.
-          ...(resumeOnlyProviders.has(provider)
-            ? { mode: 'resume', resumeSessionId: 'provider-session' }
-            : { mode: 'new' }),
+          mode: 'new',
           ...(requested === null ? {} : { agentFullAccess: requested }),
         },
       })

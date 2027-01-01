@@ -53,6 +53,7 @@ PR 描述检查（`scripts/check-pr-template.mjs`）对所有基线做同样的�
 只有规则显式设置 `ignoreTypeOnly: true` 才跳过。`architecture.sharedNoContextDependency` 禁止 `shared` 通过 runtime 或
 type-only import 反向依赖任何 context。规则可用 `fromPatterns` / `allowedPatterns` 把禁用边收敛到具体组合 seam。
 `allowedEdges` 只给列出的文件开放额外 edge，`app/worker` 与 `app/renderer` 的其余文件仍走默认窄依赖。
+`renderer-ui` 层（`layers` 中排在 `app-renderer` 之前，按首个匹配归类）收录 `src/app/renderer/components/ui/**`、`src/app/renderer/i18n/**` 和列出的通用组件：`presentation-renderer` 与 `app-renderer` 都可以依赖它，它只能依赖自身与 `shared`。新增通用组件时把路径加进该层，而不是给使用方加 `allowedEdges`；`tests/rendererUiLayer.spec.ts` 对两个方向都有断言。
 
 `contexts` 块（`rules.json`）声明 context 根目录、公开入口路径（`entryFiles`）和跨 context 受限 layer 目录（`restrictedLayerDirs`）。
 `checks.contextBoundaries` 配置下面四条规则的 severity，每条 edge 至多产生一条发现，type-only import 同样计入；
@@ -72,11 +73,11 @@ DEFERRED 只读例外按文件与最近的具名函数登记，每项须说明�
 
 ## 禁止文本规则
 
-`checks.forbiddenText` 的每一项逐行匹配 `pattern`，`allowedPatterns` 里的文件除外；`severity` 为 `error` 时任何发现都会让 `pnpm arch:check` 失败。除 `architecture.windowOpenCoveApiBoundary`（`warn`，进入 ratchet）外，`architecture.workspaceStoreWriter`（`error`）接管了已退役的画布状态棘轮的 `workspace-writer` 计数器：`setWorkspaces` 与 `useAppStore.setState` 只允许出现在两个文件里，`workerConnectionState.ts`（写连接状态，不是 workspace）和 `managedClaudeCompatibilityNotice.ts`（`@compat-file`，写持久化提示）。每个例外都是一个具体文件路径，不是 glob，`tests/workspaceStoreWriter.spec.ts` 对此有断言。该规则设置了 `codeOnly: true`：先用 TypeScript 解析器把注释、字符串、模板文本和正则字面量替换成空白（换行保留），再对整个文件匹配 `pattern`，所以 `useAppStore` 与 `.setState` 之间可以有任意空白和换行，而注释或字符串里提到它不算发现（其他 `forbiddenText` 规则仍按行匹配）。
+`checks.forbiddenText` 的每一项逐行匹配 `pattern`，`allowedPatterns` 里的文件除外；`severity` 为 `error` 时任何发现都会让 `pnpm arch:check` 失败。`architecture.windowOpenCoveApiBoundary`（`warn`，进入 ratchet）设置了 `codeOnly: true`，匹配任何 `.opencoveApi` 属性访问，所以 `(window as unknown as { ... }).opencoveApi` 这类跨行强转和 `globalThis.opencoveApi` 同样计入；Desktop 安装器 `src/app/renderer/bootstrap/installDesktopOpenCoveApi.ts` 是唯一按文件放行的写入方，`tests/windowOpenCoveApiBoundary.spec.ts` 对此有断言。此外，`architecture.workspaceStoreWriter`（`error`）接管了已退役的画布状态棘轮的 `workspace-writer` 计数器：`setWorkspaces` 与 `useAppStore.setState` 只允许出现在两个文件里，`workerConnectionState.ts`（写连接状态，不是 workspace）和 `managedClaudeCompatibilityNotice.ts`（`@compat-file`，写持久化提示）。每个例外都是一个具体文件路径，不是 glob，`tests/workspaceStoreWriter.spec.ts` 对此有断言。该规则设置了 `codeOnly: true`：先用 TypeScript 解析器把注释、字符串、模板文本和正则字面量替换成空白（换行保留），再对整个文件匹配 `pattern`（同一行多处匹配只记一条，与逐行规则的计数口径一致），所以 `useAppStore` 与 `.setState` 之间可以有任意空白和换行，而注释或字符串里提到它不算发现（其他 `forbiddenText` 规则仍按行匹配）。
 
 ## 类型感知规则
 
-本目录的分析器（以及 `scripts/lib/` 与读源码的 spec）通过别名 `typescript6`（`npm:@typescript/typescript6@6.0.2`）使用 TypeScript 6 编译器 API：仓库的 `typescript` 是 7.x，只用于 `tsc`，主入口不导出 `createProgram`、`createSourceFile` 等。新规则请 `import ts from 'typescript6'`。
+本目录的分析器（以及 `scripts/lib/` 与读源码的 spec）通过别名 `typescript6`（`npm:@typescript/typescript6@6.0.2`）使用 TypeScript 6 编译器 API：仓库的 `typescript` 是 7.x，只用于 `tsc`，主入口不导出 `createProgram`、`createSourceFile` 等。新规则请 `import ts from 'typescript6'`。每个源文件只由 `lib/source-file.mjs` 的 `parseSourceFile` 解析一次：`runArchitectureAudit` 把同一棵语法树传给所有逐文件规则，处理完该文件即丢弃。新的逐文件规则接收 `sourceFile` 参数，不要自己调用 `ts.createSourceFile`；`tests/parseOnce.spec.ts` 会检查这一点。
 
 `checks.canvasHookChannels` 是第一条读取 TypeScript checker 的规则（共用的程序构建在 `lib/type-program.mjs`，分析器在 `lib/canvas-hook-channels.mjs`）。
 它用 `tsconfig` 指定的编译选项，以 `scope` 匹配到的文件为根建一个 program，只查询 checker，不请求诊断；`runArchitectureAudit` 在逐文件检查之后运行一次。

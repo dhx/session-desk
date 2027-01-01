@@ -5,7 +5,8 @@
  * chosen by the model but only among the ones voice supports, then `<|transcribe|>` and
  * `<|notimestamps|>`. The language costs nothing extra; the prompt Whisper expects is unchanged.
  */
-import { VOICE_LANGUAGES, type VoiceLanguage } from '../../../../shared/contracts/dto'
+import { type VoiceLanguage } from '../../../../shared/contracts/dto'
+import { VOICE_LANGUAGES } from '../../../../shared/contracts/dto/voice'
 
 export interface WhisperPromptTokens {
   startOfTranscript: number

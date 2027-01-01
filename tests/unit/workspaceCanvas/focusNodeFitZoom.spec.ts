@@ -1,6 +1,9 @@
+// @vitest-environment happy-dom
 import type { Node, ReactFlowInstance } from '@xyflow/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TerminalNodeData } from '../../../src/contexts/workspace/presentation/renderer/types'
+// Binds the app state port that the canvas helpers read.
+import '../../../src/app/renderer/shell/store/useAppStore'
 import {
   focusNodeInViewport,
   resolveNodeFitZoom,

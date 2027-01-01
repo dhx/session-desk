@@ -1,10 +1,10 @@
 /** Messages between the worker and the voice host child process. */
 
 import {
-  VOICE_LANGUAGES,
   type VoiceLanguage,
   type VoiceLanguageAvailability,
 } from '../../../../shared/contracts/dto'
+import { VOICE_LANGUAGES } from '../../../../shared/contracts/dto/voice'
 
 /** Multilingual, so it hears German too; it also tells which language it heard. */
 export const WHISPER_MODEL_ID = 'onnx-community/whisper-base'

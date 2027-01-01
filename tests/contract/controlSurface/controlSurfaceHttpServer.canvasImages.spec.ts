@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createControlSurfaceHttpRuntime } from '../../../src/app/main/controlSurface/controlSurfaceHttpRuntime'
 import { createApprovedWorkspaceStoreForPath } from '../../../src/contexts/workspace/infrastructure/approval/ApprovedWorkspaceStoreCore'
 import { sniffCanvasImageMimeType } from '../../../src/contexts/workspace/infrastructure/canvasImages/canvasImageStore'
-import { MAX_CANVAS_IMAGE_BYTES } from '../../../src/shared/contracts/dto'
+import { MAX_CANVAS_IMAGE_BYTES } from '../../../src/shared/contracts/dto/workspace'
 import { createInMemoryPersistenceStore } from './controlSurfaceHttpServer.sessionStreaming.testUtils'
 
 const TOKEN = 'canvas-images-secret'

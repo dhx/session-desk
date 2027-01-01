@@ -29,8 +29,6 @@ export async function startWorkerFixture(
   const start = () =>
     startRemoteWorker({
       hostname: '127.0.0.1',
-      // The Worker binds an ephemeral port and publishes it; no reserved port can be taken first.
-      port: 0,
       token,
       userDataDir: profile,
       homeDir: join(root, 'home'),
@@ -114,6 +112,8 @@ export async function startWorkerFixture(
       nodes: unknown[] = [],
       spaces: unknown[] = [],
       settings: Record<string, unknown> = {},
+      /** More fields of the project's record, such as `collapsedNodeIds`. */
+      workspaceFields: Record<string, unknown> = {},
     ) {
       const result = await invoke<{ ok: boolean }>('sync.writeWorkspaceStateRaw', {
         raw: JSON.stringify({
@@ -128,6 +128,7 @@ export async function startWorkerFixture(
               activeSpaceId: null,
               nodes,
               spaces,
+              ...workspaceFields,
             },
           ],
         }),

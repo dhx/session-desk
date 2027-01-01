@@ -11,7 +11,6 @@ import type { ApprovedWorkspaceStore } from '../../../../contexts/workspace/infr
 import { createAppError } from '../../../../shared/errors/appError'
 import { publicTerminalSpawnError } from '../../../../shared/errors/terminalSpawnError'
 import type { AgentProviderRegistry } from '../../../../contexts/agent/application/services/AgentProviderRegistry'
-import { captureGeminiSessionDiscoveryCursor } from '../../../../contexts/agent/infrastructure/cli/AgentSessionLocatorProviders'
 import {
   normalizeAgentSettings,
   resolveAgentModel,
@@ -40,10 +39,11 @@ import {
   describeAgentLaunchError,
   logAgentLaunchError,
   logAgentLaunchInfo,
-} from '../../diagnostics/agentLaunchRuntimeDiagnostics'
+} from '../../../../shared/diagnostics/agentLaunchRuntimeDiagnostics'
 import { prepareAgentLaunch } from './prepareAgentLaunch'
 import { resolveLocalAgentLaunchSecurity } from './agentLaunchOverrides'
 import { rollbackAgentLaunchArtifacts } from '../../../../contexts/agent/application/services/AgentLaunchArtifactOwner'
+import type { assertAgentExecutablePresent } from './agentLaunchExecutablePreflight'
 import {
   admitLaunchProvider,
   mergeAgentLaunchEnvironment,
@@ -60,6 +60,11 @@ export function registerSessionLaunchAgentInMountHandler(
     ptyRuntime: MultiEndpointPtyRuntime
     ptyStreamHub: PtyStreamHub
     topology: WorkerTopologyStore
+    /**
+     * Refuses a launch whose program the PTY cannot start (agentLaunchExecutablePreflight.ts);
+     * the Worker wires it, a runtime double that spawns nothing leaves it out.
+     */
+    assertAgentExecutable?: typeof assertAgentExecutablePresent
     sessions: Map<string, SessionRecord>
     terminalSpawnAdmission: TerminalSpawnAdmission
     agentProviderRegistry: AgentProviderRegistry
@@ -216,11 +221,16 @@ export function registerSessionLaunchAgentInMountHandler(
           env: resolvedSpawn.env,
         }),
       )
+      if (!testStub && deps.assertAgentExecutable) {
+        await deps
+          .assertAgentExecutable({
+            provider,
+            command: executablePathOverride?.trim() || launchCommand.command,
+            spawn: resolvedSpawn,
+          })
+          .catch(error => rollbackAgentLaunchArtifacts(error, managedLaunch.artifacts))
+      }
       const publicCommand = getPublicTerminalSpawnCommand(resolvedSpawn)
-      const geminiDiscoveryCursor =
-        provider === 'gemini' && mode === 'new'
-          ? await captureGeminiSessionDiscoveryCursor(cwd).catch(() => null)
-          : undefined
       const spawnCols = payload.cols ?? 80
       const spawnRows = payload.rows ?? 24
       logAgentLaunchInfo(
@@ -300,7 +310,6 @@ export function registerSessionLaunchAgentInMountHandler(
         launchMode: mode,
         resumeSessionId: managedLaunch.plan.resumeSessionId,
         startedAtMs,
-        ...(geminiDiscoveryCursor !== undefined ? { geminiDiscoveryCursor } : {}),
         opencodeBaseUrl: opencodeServer
           ? `http://${opencodeServer.hostname}:${String(opencodeServer.port)}`
           : null,
@@ -332,7 +341,6 @@ export function registerSessionLaunchAgentInMountHandler(
         startedAtMs,
         ...publicCommand,
         launchMode: mode,
-        ...(geminiDiscoveryCursor !== undefined ? { geminiDiscoveryCursor } : {}),
         route: { kind: 'local' },
       }
 

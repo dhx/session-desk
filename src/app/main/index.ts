@@ -34,6 +34,7 @@ import { scheduleRendererRecovery } from './rendererCrashRecovery'
 import { registerQuickPhrasesContextMenu } from './contextMenu/registerQuickPhrasesContextMenu'
 import { registerQuitCoordinator } from './quitCoordinator'
 import { registerApplicationShortcuts } from './applicationShortcuts'
+import { findWebsiteWindowNodeIdAcrossManagers } from './websiteWindow/websiteWindowManagerRegistry'
 import { broadcastWindowFullScreen } from './ipc/windowFullScreen'
 import { broadcastWindowFocus } from './ipc/windowFocus'
 import {
@@ -43,7 +44,9 @@ import {
 } from './navigationGuards'
 import { requestRendererPersistFlush } from './rendererPersistFlush'
 import { stripParentAgentSessionEnv } from '../../shared/runtime/stripParentAgentSessionEnv'
+import { surviveLostOutputReader } from '../../shared/runtime/lostOutputReader'
 
+surviveLostOutputReader()
 stripParentAgentSessionEnv(process.env)
 
 let ipcDisposable: ReturnType<typeof registerIpcHandlers> | null = null
@@ -200,7 +203,9 @@ function createWindow(): void {
   }
 
   const rendererFailureContext = createRendererFailureContext(mainWindow)
-  const disposeApplicationShortcuts = registerApplicationShortcuts(mainWindow)
+  const disposeApplicationShortcuts = registerApplicationShortcuts(mainWindow, {
+    resolveWebsiteNodeId: findWebsiteWindowNodeIdAcrossManagers,
+  })
   broadcastWindowFullScreen(mainWindow)
   broadcastWindowFocus(mainWindow)
   const quickPhrasesContextMenuDisposable = registerQuickPhrasesContextMenu({
@@ -327,9 +332,9 @@ function createWindow(): void {
 
   // Load renderer URL (dev server in dev, local HTML in prod).
   if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
-    mainWindow.loadURL(process.env['ELECTRON_RENDERER_URL'])
+    void mainWindow.loadURL(process.env['ELECTRON_RENDERER_URL'])
   } else {
-    mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
+    void mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
   }
 }
 
@@ -338,7 +343,7 @@ function resolveAppUserModelId(): string {
 }
 
 // Electron ready: create browser windows & IPC.
-app.whenReady().then(async () => {
+void app.whenReady().then(async () => {
   if (!isPrimaryInstance) {
     return
   }

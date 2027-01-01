@@ -1,4 +1,4 @@
-import { CANVAS_IMAGE_MIME_TYPES } from '@shared/contracts/dto'
+import { CANVAS_IMAGE_MIME_TYPES } from '@shared/contracts/dto/workspace'
 import type { WorkspaceSpaceState } from '../../types'
 import { isBrowserRuntime } from '../../utils/fileDropApi'
 

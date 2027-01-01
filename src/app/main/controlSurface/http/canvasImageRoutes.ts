@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { MAX_CANVAS_IMAGE_BYTES } from '../../../../shared/contracts/dto'
+import { MAX_CANVAS_IMAGE_BYTES } from '../../../../shared/contracts/dto/workspace'
 import {
   normalizeDeleteCanvasImagePayload,
   normalizeReadCanvasImagePayload,
@@ -10,7 +10,7 @@ import {
   readCanvasImageFile,
   sniffCanvasImageMimeType,
   writeCanvasImageFile,
-} from '../../../../contexts/workspace/infrastructure'
+} from '../../../../contexts/workspace/infrastructure/canvasImages/canvasImageStore'
 import { sendJson } from './httpJson'
 
 /**

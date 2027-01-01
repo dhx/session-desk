@@ -1,11 +1,11 @@
 import {
-  VOICE_LANGUAGES,
   type AppErrorCode,
   type AppErrorDescriptor,
   type VoiceEngineStatus,
   type VoiceLanguage,
   type VoiceSpeakChunkEvent,
 } from '@shared/contracts/dto'
+import { VOICE_LANGUAGES } from '@shared/contracts/dto/voice'
 import { createAppError } from '@shared/errors/appError'
 import { SpeechFrameDecoder, encodePcm16 } from '@shared/voice/voiceWire'
 import { getBrowserQueryToken, invokeBrowserControlSurface } from './browserControlSurface'

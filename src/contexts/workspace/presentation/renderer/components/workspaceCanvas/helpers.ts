@@ -1,13 +1,14 @@
 import type { Node, ReactFlowInstance } from '@xyflow/react'
 import { translate, type TranslateFn } from '@app/renderer/i18n'
 import { AGENT_PROVIDER_LABEL, type AgentProvider } from '@contexts/settings/domain/agentSettings'
-import { resolveSpaceWorkingDirectory } from '@contexts/space/application/resolveSpaceWorkingDirectory'
-import { useAppStore } from '@app/renderer/shell/store/useAppStore'
+import { resolveSpaceDirectory, type RootCanvasDirectory } from '@contexts/space/application'
+import { useAppState } from '@app/renderer/appStatePort/appStatePort'
 import {
   formatAppErrorMessage,
   isAppErrorDescriptor,
   OpenCoveAppError,
 } from '@shared/errors/appError'
+import { fileRequestMessageKey } from '@shared/errors/fileRequestError'
 import {
   isSpaceOutsideWorkerMountError,
   spaceOutsideWorkerMountMessageKey,
@@ -18,6 +19,7 @@ import { TASK_PRIORITIES } from './constants'
 import { resolveBoundsCenter, resolveNodeFitZoom } from './nodeFocusZoom'
 
 export { resolveNodeFitZoom } from './nodeFocusZoom'
+import { isOtherDirectory, resolveWindowDirectories } from './windowDirectory'
 import type { TrackpadGestureAction, TrackpadGestureTarget } from './types'
 
 function isTestEnvironment(): boolean {
@@ -47,7 +49,7 @@ export function resolveWorkspaceCanvasViewportAnimation(duration: number): {
   return {
     duration: resolveWorkspaceCanvasAnimationDuration(duration),
     interpolate:
-      useAppStore.getState().agentSettings.viewportTransition === 'slide' ? 'linear' : 'smooth',
+      useAppState.getState().agentSettings.viewportTransition === 'slide' ? 'linear' : 'smooth',
   }
 }
 
@@ -128,7 +130,7 @@ export function centerFlowPositionInViewportPreservingZoom(
 function shouldUseVisibleCanvasCenterFromAgentSettings(): boolean {
   // Workspace canvas rendering already depends on the app store (task windows, etc.)
   // so reading the setting here avoids threading it through large call sites.
-  return useAppStore.getState().agentSettings.focusNodeUseVisibleCanvasCenter === true
+  return useAppState.getState().agentSettings.focusNodeUseVisibleCanvasCenter === true
 }
 
 function resolveNodeCenter(node: Pick<Node<TerminalNodeData>, 'position' | 'data'>): {
@@ -291,46 +293,31 @@ export function isAgentActive(status: TerminalNodeData['status']): boolean {
   return status === 'running' || status === 'standby' || status === 'restoring'
 }
 
-export function resolveSpaceDirectoryPath(
-  space: WorkspaceSpaceState | null,
-  workspacePath: string,
-): string {
-  return resolveSpaceWorkingDirectory(space, workspacePath)
-}
-
-function resolveNodeExecutionDirectory(
-  node: Node<TerminalNodeData>,
-  workspacePath: string,
-): string {
-  if (node.data.kind === 'agent' && node.data.agent) {
-    const directory = node.data.agent.executionDirectory.trim()
-    return directory.length > 0 ? directory : workspacePath
-  }
-
-  if (typeof node.data.executionDirectory === 'string') {
-    const directory = node.data.executionDirectory.trim()
-    if (directory.length > 0) {
-      return directory
-    }
-  }
-
-  return workspacePath
-}
-
+/**
+ * Why the windows cannot go to a Space, or to the root canvas (`null`), as the message to show. The
+ * Space may not exist yet: only its directory counts.
+ */
 export function validateSpaceTransfer(
   nodeIds: string[],
   nodes: Array<Node<TerminalNodeData>>,
-  targetSpace: WorkspaceSpaceState | null,
-  workspacePath: string,
+  targetSpace: Pick<WorkspaceSpaceState, 'directoryPath'> | null,
+  rootDirectory: RootCanvasDirectory | null,
   t: TranslateFn,
-  options?: { allowDirectoryMismatch?: boolean },
+  options?: {
+    allowDirectoryMismatch?: boolean
+    /** A window that runs where the root canvas starts its windows may go there too. */
+    allowRootDirectory?: boolean
+  },
 ): string | null {
   if (nodeIds.length === 0) {
     return null
   }
 
   const nodeById = new Map(nodes.map(node => [node.id, node]))
-  const targetDirectory = resolveSpaceDirectoryPath(targetSpace, workspacePath)
+  const allowedDirectories = [
+    resolveSpaceDirectory(targetSpace, rootDirectory),
+    ...(options?.allowRootDirectory === true ? [rootDirectory] : []),
+  ]
   const allowDirectoryMismatch = options?.allowDirectoryMismatch === true
 
   for (const nodeId of nodeIds) {
@@ -339,23 +326,17 @@ export function validateSpaceTransfer(
       continue
     }
 
-    if (node.data.kind === 'agent' && node.data.agent) {
+    const directories = resolveWindowDirectories(node.data, rootDirectory)
+    if (directories) {
       if (
         !allowDirectoryMismatch &&
-        resolveNodeExecutionDirectory(node, workspacePath) !== targetDirectory
+        allowedDirectories.every(directory => isOtherDirectory(directories.execution, directory))
       ) {
-        return t('messages.agentSpaceDirectoryMismatch')
-      }
-
-      continue
-    }
-
-    if (node.data.kind === 'terminal') {
-      if (
-        !allowDirectoryMismatch &&
-        resolveNodeExecutionDirectory(node, workspacePath) !== targetDirectory
-      ) {
-        return t('messages.terminalSpaceDirectoryMismatch')
+        return t(
+          node.data.kind === 'agent'
+            ? 'messages.agentSpaceDirectoryMismatch'
+            : 'messages.terminalSpaceDirectoryMismatch',
+        )
       }
 
       continue
@@ -400,6 +381,10 @@ export function toErrorMessage(error: unknown): string {
     const outsideWorkerMountKey = spaceOutsideWorkerMountMessageKey(error)
     if (outsideWorkerMountKey) {
       return translate(outsideWorkerMountKey)
+    }
+    const fileRequestKey = fileRequestMessageKey(error)
+    if (fileRequestKey) {
+      return translate(fileRequestKey)
     }
     if (error.code === 'agent.managed_launch_commit_failed') {
       return translate('messages.managedAgentLaunchUncertain')
