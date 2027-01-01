@@ -1,12 +1,8 @@
-import {
-  chromium,
-  type BrowserContext,
-  type ElectronApplication,
-  type Page,
-} from '@playwright/test'
+import { chromium, type BrowserContext } from '@playwright/test'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import type { LaunchedApp } from '../workspace-canvas.app'
 import { createTestUserDataDir, resolveE2ETmpDir } from '../workspace-canvas.testUtils'
 import { createElectronStandIn } from './electronStandIn'
 import { resolveWebTargetInitScriptArgs, webTargetInitScript } from './webTargetInitScript'
@@ -64,9 +60,7 @@ function resolveChromiumArgs(): string[] {
   return process.platform === 'linux' ? ['--disable-dev-shm-usage', ...fakeMedia] : fakeMedia
 }
 
-export async function launchWebApp(
-  options: WebTargetLaunchOptions = {},
-): Promise<{ electronApp: ElectronApplication; window: Page }> {
+export async function launchWebApp(options: WebTargetLaunchOptions = {}): Promise<LaunchedApp> {
   const userDataDir = options.userDataDir ?? (await createTestUserDataDir())
   const cleanupUserDataDir = options.cleanupUserDataDir ?? true
   const homeDir = path.join(userDataDir, 'home')

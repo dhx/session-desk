@@ -76,7 +76,7 @@ describe('createTopLevelSpace', () => {
       name: 'First',
       labelColor: null,
     })
-    expect(result.ok && result.space.rect).toEqual({ x: 0, y: 0, ...size })
+    expect(result).toMatchObject({ ok: true, space: { rect: { x: 0, y: 0, ...size } } })
   })
 
   it('refuses an empty name and a name the project already uses, in any case', () => {

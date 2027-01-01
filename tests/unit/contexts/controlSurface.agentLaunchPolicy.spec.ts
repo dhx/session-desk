@@ -3,6 +3,7 @@ import { createControlSurface } from '../../../src/app/main/controlSurface/contr
 import type { ControlSurfaceContext } from '../../../src/app/main/controlSurface/types'
 import { registerSessionHandlers } from '../../../src/app/main/controlSurface/handlers/sessionHandlers'
 import type { PtyStreamHub } from '../../../src/app/main/controlSurface/ptyStream/ptyStreamHub'
+import type { MultiEndpointPtyRuntime } from '../../../src/app/main/controlSurface/ptyStream/multiEndpointPtyRuntime'
 import {
   createReadyTerminalAdmissionDeps,
   createTestAgentProviderRegistry,
@@ -82,16 +83,11 @@ function setup(settings: Record<string, unknown>) {
     ptyRuntime: {
       spawnSession,
       write: () => undefined,
-      resize: () => undefined,
+      resize: () => Promise.reject(new Error('This test resizes no terminal')),
       kill: () => undefined,
       onData: () => () => undefined,
       onExit: () => () => undefined,
-      attach: () => undefined,
-      detach: () => undefined,
-      snapshot: () => '',
-      startSessionStateWatcher: () => undefined,
-      dispose: () => undefined,
-    },
+    } satisfies Partial<MultiEndpointPtyRuntime> as unknown as MultiEndpointPtyRuntime,
     ptyStreamHub: {
       registerSessionMetadata: () => undefined,
       hasSession: () => false,

@@ -100,6 +100,7 @@ describe('BrowserPtyClient after a session exited', () => {
       sessionId: 'session-exited',
       cols: 80,
       rows: 24,
+      reason: 'frame_commit',
       operationId: 'resize-after-exit',
     })
     const reexec = await client.reexecAgent({

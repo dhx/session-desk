@@ -54,7 +54,9 @@ function createModels(pieceSeconds: number[] = [0.2, 0.2, 0.2, 0.64]) {
   }
 }
 
-function setup(loadModels = vi.fn(async () => createModels().models)) {
+type LoadModels = Parameters<typeof createVoiceHostHandler>[0]['loadModels']
+
+function setup(loadModels: LoadModels = vi.fn(async () => createModels().models)) {
   const replies: VoiceHostReply[] = []
   const handle = createVoiceHostHandler({ loadModels, send: reply => replies.push(reply) })
   return { handle, replies, loadModels }

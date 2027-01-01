@@ -29,7 +29,7 @@ describe('canvas image routes (Web UI)', () => {
       ptyRuntime: {
         spawnSession: async () => ({ sessionId: 'unused' }),
         write: () => undefined,
-        resize: () => undefined,
+        resize: () => Promise.reject(new Error('This test resizes no terminal')),
         kill: () => undefined,
         onData: () => () => undefined,
         onExit: () => () => undefined,
@@ -54,14 +54,22 @@ describe('canvas image routes (Web UI)', () => {
 
   const request = (
     path: string,
-    init: { method: string; headers?: Record<string, string>; body?: Uint8Array | string },
+    init: {
+      method: string
+      headers?: Record<string, string>
+      body?: Uint8Array<ArrayBuffer> | string
+    },
   ) =>
     fetch(`${origin}${path}`, {
       method: init.method,
       headers: { authorization: `Bearer ${TOKEN}`, ...init.headers },
       body: init.body,
     })
-  const put = (assetId: string, body: Uint8Array | string, headers: Record<string, string> = {}) =>
+  const put = (
+    assetId: string,
+    body: Uint8Array<ArrayBuffer> | string,
+    headers: Record<string, string> = {},
+  ) =>
     request(`/canvas-images/${assetId}`, {
       method: 'PUT',
       headers: { 'x-opencove-drop': '1', 'content-type': 'image/png', ...headers },

@@ -146,8 +146,7 @@ test.describe('Worker web canvas zoom anchor', () => {
 
   test('zooms a clicked node only as far as keeps all of it visible', async ({ page }) => {
     const workspacePath = await createWorkspaceDir('focus-fit-zoom')
-    await writeAppState(
-      page.request,
+    await writeAppState(page.request, () =>
       buildAppState({
         workspacePath,
         spaces: [

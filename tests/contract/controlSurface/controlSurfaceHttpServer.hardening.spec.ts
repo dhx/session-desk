@@ -36,7 +36,7 @@ async function withServer(
     ptyRuntime: {
       spawnSession: async () => ({ sessionId: 'test-session' }),
       write: () => undefined,
-      resize: () => undefined,
+      resize: () => Promise.reject(new Error('This test resizes no terminal')),
       kill: () => undefined,
       onData: () => () => undefined,
       onExit: () => () => undefined,

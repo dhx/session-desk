@@ -19,7 +19,7 @@ function safetensors(entries: Record<string, Entry>): Buffer {
     const data =
       dtype === 'F32'
         ? Buffer.from(Float32Array.from(values).buffer)
-        : Buffer.from(BigInt64Array.from(values.map(BigInt)).buffer)
+        : Buffer.from(BigInt64Array.from(values.map(value => BigInt(value))).buffer)
     header[name] = { dtype, shape, data_offsets: [offset, offset + data.length] }
     parts.push(data)
     offset += data.length
@@ -54,7 +54,7 @@ function layer(name: string, base: number, pad = 0): Record<string, Entry> {
 describe('readSafetensors', () => {
   it('reads tensors from a pooled Node Buffer', () => {
     const tensors = readSafetensors(safetensors(layer('l0', 1)))
-    expect(Array.from(tensors.get('l0/offset')!.data)).toEqual([2n])
+    expect(tensors.get('l0/offset')!.data).toEqual(BigInt64Array.of(2n))
     expect(tensors.get('l0/cache')!.shape).toEqual([2, 1, 3, 1, 2])
   })
 

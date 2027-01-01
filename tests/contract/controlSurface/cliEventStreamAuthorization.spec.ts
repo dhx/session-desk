@@ -51,7 +51,7 @@ function fixture(tier: 'read' | 'interact' | 'bearer' = 'interact', format = 'cl
     writableFinished: false,
     setHeader: vi.fn(),
     writeHead: vi.fn(),
-    write: vi.fn(() => true),
+    write: vi.fn((_chunk: string) => true),
     end: vi.fn(() => {
       res.writableEnded = true
       res.writableFinished = true

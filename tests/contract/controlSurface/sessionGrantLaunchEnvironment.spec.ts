@@ -300,6 +300,7 @@ it('drops a bearer caller environment without OPENCOVE_ALLOW_LAUNCH_OVERRIDES (S
     }),
   ).toMatchObject({ ok: true })
   const environment = f.plans.codex.mock.calls[0][0].environment
-  expect(environment.S1A_TEST_API_KEY).toBeUndefined()
-  expect(environment.S1A_TEST_OVERLAP).toBeUndefined()
+  expect(environment).toBeDefined()
+  expect(environment).not.toHaveProperty('S1A_TEST_API_KEY')
+  expect(environment).not.toHaveProperty('S1A_TEST_OVERLAP')
 })
