@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { PluginManifest } from '../../domain/pluginTypes'
 import { PluginNodeHeaderActions } from './PluginNodeHeaderActions'
-import { resetPluginNodeHeaderPollers } from './pluginNodeHeaderStore'
+import { resetPluginNodeHeaderPollersForTests } from './pluginNodeHeaderStore'
 
 const mocks = vi.hoisted(() => ({
   invoke: vi.fn(),
@@ -30,7 +30,7 @@ vi.mock('@app/renderer/appStatePort/appStatePort', () => ({
 const button = () => screen.getByTestId('terminal-node-plugin-link-board-card')
 
 beforeEach(() => {
-  resetPluginNodeHeaderPollers()
+  resetPluginNodeHeaderPollersForTests()
   mocks.invoke.mockReset()
   mocks.appStateReads = 0
   mocks.state = { activeWorkspaceId: 'project-1', agentSettings: {} }
@@ -53,7 +53,7 @@ beforeEach(() => {
   ]
 })
 afterEach(() => {
-  resetPluginNodeHeaderPollers()
+  resetPluginNodeHeaderPollersForTests()
   vi.restoreAllMocks()
 })
 
