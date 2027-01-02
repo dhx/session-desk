@@ -357,17 +357,20 @@ export function AppHeader({
               onToggle={onTogglePerformanceMonitor}
             />
           ) : null}
-          <IconButton
-            className={`app-header__icon-button${isIssueReportOpen ? ' app-header__icon-button--active' : ''}`}
-            data-testid="app-header-report-issue"
-            label={t('issueReport.open')}
-            aria-pressed={isIssueReportOpen}
-            onClick={() => {
-              onToggleIssueReport()
-            }}
-          >
-            <BugIcon />
-          </IconButton>
+          {/* Session Desk: the Web UI cannot prepare an issue report, so it does not offer one. */}
+          {isBrowserRuntime ? null : (
+            <IconButton
+              className={`app-header__icon-button${isIssueReportOpen ? ' app-header__icon-button--active' : ''}`}
+              data-testid="app-header-report-issue"
+              label={t('issueReport.open')}
+              aria-pressed={isIssueReportOpen}
+              onClick={() => {
+                onToggleIssueReport()
+              }}
+            >
+              <BugIcon />
+            </IconButton>
+          )}
         </div>
       </header>
       <IssueReportDialog
