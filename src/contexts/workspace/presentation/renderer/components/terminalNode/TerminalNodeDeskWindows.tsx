@@ -15,6 +15,9 @@ import {
 // dhx: the windows the programs of this terminal opened on the desk's screen (an agent's
 // pages, a program it started), one icon each in the title bar. A click shows the window as a node next to the
 // terminal (the icon gets a frame), another click takes that node away again; the window itself keeps running.
+// A window the terminal has not seen before opens next to it at once, so what an agent does stays in view, unless
+// the agent asked for the background (SESSION_DESK_WINDOWS=background) or it is a dialog; a window the person
+// took away stays away. What a terminal has seen lasts the browser tab (sessionStorage), across reloads.
 // Only in a container desk's Web UI whose gate offers the desk's windows. The node reads the document when it
 // polls and right after a click, not by subscription (canvas nodes are not document subscribers, #738).
 const POLL_MS = 3000
@@ -33,6 +36,37 @@ export function selectShownDeskWindows(
     }
   }
   return shown.sort().join(',')
+}
+
+const SEEN_PREFIX = 'session-desk.desk-windows.seen.'
+
+function readSeenDeskWindows(terminalNodeId: string): Set<number> {
+  try {
+    const raw = window.sessionStorage.getItem(SEEN_PREFIX + terminalNodeId)
+    const list: unknown = raw ? JSON.parse(raw) : []
+    return new Set(Array.isArray(list) ? list.filter(Number.isInteger) : [])
+  } catch {
+    return new Set()
+  }
+}
+
+function writeSeenDeskWindows(terminalNodeId: string, wids: readonly number[]): void {
+  try {
+    window.sessionStorage.setItem(SEEN_PREFIX + terminalNodeId, JSON.stringify(wids))
+  } catch {
+    // Without storage a reload shows the windows again; nothing else depends on it.
+  }
+}
+
+/** The windows that open on their own: new to this terminal, not kept in the background, no dialog. */
+export function selectWindowsToOpen(
+  windows: readonly TerminalDeskWindow[],
+  seen: ReadonlySet<number>,
+  shown: ReadonlySet<number>,
+): TerminalDeskWindow[] {
+  return windows.filter(
+    win => !seen.has(win.wid) && !win.background && !win.transient && !shown.has(win.wid),
+  )
 }
 
 function parseShown(value: string): Map<number, string> {
@@ -93,9 +127,7 @@ export function TerminalNodeDeskWindows({
   const refreshShown = useCallback(() => {
     setShownKey(selectShownDeskWindows(readDocument(), nodeId))
   }, [nodeId, readDocument])
-  // Before paint: an icon must not appear unmarked first, where a click would show its window twice.
   useLayoutEffect(() => {
-    // Without desk windows there is no icon to mark, so an ordinary terminal reads no document.
     if (windows.length > 0) {
       refreshShown()
     }
@@ -128,6 +160,26 @@ export function TerminalNodeDeskWindows({
     },
     [nodeId, refreshShown],
   )
+
+  useEffect(() => {
+    if (!available || windows.length === 0) {
+      return
+    }
+    const seen = readSeenDeskWindows(nodeId)
+    if (windows.every(win => seen.has(win.wid))) {
+      return
+    }
+    const shownNow = parseShown(selectShownDeskWindows(readDocument(), nodeId))
+    const toOpen = selectWindowsToOpen(windows, seen, new Set(shownNow.keys()))
+    // Seen first, so the next poll does not open them a second time; gone windows drop out of the list.
+    writeSeenDeskWindows(
+      nodeId,
+      windows.map(win => win.wid),
+    )
+    for (const win of toOpen) {
+      void toggle(win, undefined)
+    }
+  }, [available, windows, nodeId, readDocument, toggle])
 
   if (!available || windows.length === 0) {
     return null
