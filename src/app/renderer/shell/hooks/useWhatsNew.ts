@@ -1,3 +1,4 @@
+import { isBrowserRuntime } from '@contexts/workspace/presentation/renderer'
 import React from 'react'
 import type { AppUpdateState, ReleaseNotesCurrentResult } from '@shared/contracts/dto'
 import type { UiLanguage } from '@contexts/settings/domain/agentSettings'
@@ -64,7 +65,9 @@ export function useWhatsNew({
       return
     }
 
-    if (updateStatus === 'unsupported' && !window.opencoveApi?.meta?.allowWhatsNewInTests) {
+    // A Web tab has no release notes, also while it offers a reload to a new version.
+    const hasReleaseNotes = updateStatus !== 'unsupported' && !isBrowserRuntime()
+    if (!hasReleaseNotes && !window.opencoveApi?.meta?.allowWhatsNewInTests) {
       return
     }
 

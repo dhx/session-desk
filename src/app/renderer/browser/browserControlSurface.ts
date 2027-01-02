@@ -26,7 +26,7 @@ export function getBrowserQueryToken(): string | null {
 // fresh request so they cannot observe a response from before the command.
 const inFlightQueries = new Map<string, Promise<{ raw: string; status: number }>>()
 
-function fetchInvokeResponse(
+export function fetchInvokeResponse(
   request: ControlSurfaceInvokeRequest,
 ): Promise<{ raw: string; status: number }> {
   const body = JSON.stringify(askForFileContent(request))

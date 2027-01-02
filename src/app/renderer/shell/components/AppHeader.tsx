@@ -41,6 +41,7 @@ export function AppHeader({
   isIssueReportOpen,
   commandCenterShortcutHint,
   updateState,
+  isSignedOut = false,
   controlCenterButtonRef,
   onToggleControlCenter,
   onToggleCommandCenter,
@@ -74,6 +75,8 @@ export function AppHeader({
   isIssueReportOpen: boolean
   commandCenterShortcutHint: string
   updateState: AppUpdateState | null
+  /** A Web tab whose login ended: it shows an old canvas and saves nothing until a new login. */
+  isSignedOut?: boolean
   controlCenterButtonRef: React.Ref<HTMLButtonElement>
   onToggleControlCenter: () => void
   onToggleCommandCenter: () => void
@@ -92,6 +95,17 @@ export function AppHeader({
   const isBrowserRuntime =
     typeof window !== 'undefined' && window.opencoveApi?.meta?.runtime === 'browser'
   const updateAction = useMemo(() => {
+    if (isSignedOut) {
+      return {
+        label: t('appHeader.signInAgainShort'),
+        title: t('appHeader.signInAgainTitle'),
+        icon: UndoIcon,
+        disabled: false,
+        // The page itself is behind the login, so loading it again leads there.
+        onClick: () => window.location.reload(),
+      }
+    }
+
     if (!updateState) {
       return null
     }
@@ -123,10 +137,13 @@ export function AppHeader({
 
     if (updateState.status === 'downloaded') {
       return {
-        label: t('appHeader.restartToUpdateShort'),
-        title: t('appHeader.restartToUpdateTitle', {
-          version: updateState.latestVersion ?? updateState.currentVersion,
-        }),
+        label: isBrowserRuntime
+          ? t('appHeader.reloadToUpdateShort')
+          : t('appHeader.restartToUpdateShort'),
+        title: t(
+          isBrowserRuntime ? 'appHeader.reloadToUpdateTitle' : 'appHeader.restartToUpdateTitle',
+          { version: updateState.latestVersion ?? updateState.currentVersion },
+        ),
         icon: UndoIcon,
         disabled: false,
         onClick: onInstallUpdate,
@@ -134,7 +151,15 @@ export function AppHeader({
     }
 
     return null
-  }, [onCheckForUpdates, onDownloadUpdate, onInstallUpdate, t, updateState])
+  }, [
+    isBrowserRuntime,
+    isSignedOut,
+    onCheckForUpdates,
+    onDownloadUpdate,
+    onInstallUpdate,
+    t,
+    updateState,
+  ])
   const UpdateActionIcon = updateAction?.icon ?? DownloadIcon
 
   const resolveFullscreenElement = useCallback((): Element | null => {

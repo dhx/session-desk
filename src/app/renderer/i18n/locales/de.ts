@@ -155,6 +155,11 @@ export const de = {
     updateDownloadingTitle: 'Lade Version {{version}} herunter ({{percent}})',
     restartToUpdateShort: 'Neu starten',
     restartToUpdateTitle: 'Version {{version}} ist bereit zur Installation',
+    reloadToUpdateShort: 'Neu laden',
+    reloadToUpdateTitle: 'Version {{version}} ist verfügbar. Lade neu, um sie zu nutzen.',
+    signInAgainShort: 'Anmelden',
+    signInAgainTitle:
+      'Du bist abgemeldet. Änderungen werden erst nach erneuter Anmeldung angezeigt und gespeichert.',
     agentsWaiting_one: '{{count}} braucht dich',
     agentsWaiting_other: '{{count}} brauchen dich',
     agentsWorking_one: '{{count}} arbeitet',

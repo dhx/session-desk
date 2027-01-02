@@ -55,6 +55,7 @@ OpenCove 0.7.0 turns collapsed windows into cards that show what each window is 
 
 ### Fixed
 
+- Web: a tab that stays open while the Worker restarts shows canvas changes again without a reload. Its event stream was closed for good when a proxy or the login answered during the restart; it now reconnects and catches up. When the Worker comes back with another version, the header offers a Reload button, and when the login has ended, a Sign in button.
 - macOS: the Apple Silicon download is signed as a whole again, so macOS no longer says the app is damaged. 0.6.0 and nightlies since 2 December shipped with only part of the app signed. The release build now checks the app's signature in every macOS download before publishing. (#953)
 - Roles: double-clicking Run no longer starts two agents. Run is off and reads "Starting agent…" until its agent has started. (#964)
 - Agents: a terminal in which you typed an agent is yours again once that agent exits. Before, it kept the agent's control level and `opencove terminal send` kept refusing to type into it. (#962)
