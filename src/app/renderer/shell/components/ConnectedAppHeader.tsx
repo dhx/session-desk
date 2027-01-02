@@ -5,6 +5,8 @@ import {
   selectActiveWorkspacePath,
   useAppStoreSelection,
 } from '../store/appStoreSelectors'
+import { isWebSignedOut } from '../hooks/workerSync/workerConnectionState'
+import { useAppStore } from '../store/useAppStore'
 import { AppHeader } from './AppHeader'
 
 /**
@@ -14,12 +16,17 @@ import { AppHeader } from './AppHeader'
 export function ConnectedAppHeader(
   props: Omit<
     React.ComponentProps<typeof AppHeader>,
-    'activeWorkspaceName' | 'activeWorkspacePath' | 'activeSpaceName' | 'agentActivity'
+    | 'activeWorkspaceName'
+    | 'activeWorkspacePath'
+    | 'activeSpaceName'
+    | 'agentActivity'
+    | 'isSignedOut'
   >,
 ): React.JSX.Element {
   const activeWorkspaceName = useAppStoreSelection(selectActiveWorkspaceName)
   const activeWorkspacePath = useAppStoreSelection(selectActiveWorkspacePath)
   const { activeSpaceName, agentActivity } = useAppHeaderActivity()
+  const isSignedOut = useAppStore(state => isWebSignedOut(state.workerConnectionError))
   return (
     <AppHeader
       {...props}
@@ -27,6 +34,7 @@ export function ConnectedAppHeader(
       activeWorkspacePath={activeWorkspacePath}
       activeSpaceName={activeSpaceName}
       agentActivity={agentActivity}
+      isSignedOut={isSignedOut}
     />
   )
 }

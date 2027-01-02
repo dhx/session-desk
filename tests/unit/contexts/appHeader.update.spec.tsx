@@ -1,6 +1,6 @@
 import React from 'react'
 import { fireEvent, render, screen } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AppUpdateState } from '../../../src/shared/contracts/dto'
 import { AppHeader } from '../../../src/app/renderer/shell/components/AppHeader'
 
@@ -86,5 +86,55 @@ describe('AppHeader update indicator', () => {
     fireEvent.click(screen.getByTestId('app-header-update'))
     expect(onInstallUpdate).toHaveBeenCalledTimes(1)
     expect(screen.getByTestId('app-header-update')).toHaveTextContent('Restart')
+  })
+
+  describe('in a Web tab', () => {
+    beforeEach(() => vi.stubGlobal('opencoveApi', { meta: { runtime: 'browser' } }))
+    afterEach(() => vi.unstubAllGlobals())
+
+    const renderHeader = (props: Partial<React.ComponentProps<typeof AppHeader>>) =>
+      render(
+        <AppHeader
+          activeWorkspaceName="Workspace"
+          activeWorkspacePath="/tmp/workspace"
+          isControlCenterOpen={false}
+          isCommandCenterOpen={false}
+          isPerformanceMonitorEnabled={true}
+          isPerformanceMonitorOpen={false}
+          isIssueReportOpen={false}
+          commandCenterShortcutHint="—"
+          updateState={null}
+          controlCenterButtonRef={null}
+          onToggleControlCenter={() => undefined}
+          onToggleCommandCenter={() => undefined}
+          onTogglePerformanceMonitor={() => undefined}
+          onClosePerformanceMonitor={() => undefined}
+          onToggleIssueReport={() => undefined}
+          onCloseIssueReport={() => undefined}
+          onCheckForUpdates={() => undefined}
+          onDownloadUpdate={() => undefined}
+          onInstallUpdate={() => undefined}
+          {...props}
+        />,
+      )
+
+    it('offers a reload instead of a restart', () => {
+      const onInstallUpdate = vi.fn()
+      renderHeader({
+        updateState: createUpdateState({ status: 'downloaded', latestVersion: '0.2.1' }),
+        onInstallUpdate,
+      })
+      fireEvent.click(screen.getByTestId('app-header-update'))
+      expect(onInstallUpdate).toHaveBeenCalledTimes(1)
+      expect(screen.getByTestId('app-header-update')).toHaveTextContent('Reload')
+    })
+
+    it('asks for a new login before anything else', () => {
+      renderHeader({
+        updateState: createUpdateState({ status: 'downloaded', latestVersion: '0.2.1' }),
+        isSignedOut: true,
+      })
+      expect(screen.getByTestId('app-header-update')).toHaveTextContent('Sign in')
+    })
   })
 })

@@ -11,6 +11,7 @@ import {
   TerminalNodeDeskWindows,
   resolveFocusGroupNode,
   selectShownDeskWindows,
+  selectWindowsToOpen,
 } from '../../../src/contexts/workspace/presentation/renderer/components/terminalNode/TerminalNodeDeskWindows'
 import {
   deskWindowNodeUrl,
@@ -84,6 +85,7 @@ describe('TerminalNodeDeskWindows', () => {
 
   beforeEach(() => {
     resetDeskWindowsAvailabilityForTests()
+    window.sessionStorage.clear()
     documentState.nodes = []
     fetchMock.mockReset()
     invoke.mockReset().mockResolvedValue({})
@@ -112,7 +114,7 @@ describe('TerminalNodeDeskWindows', () => {
     vi.unstubAllGlobals()
   })
 
-  it('shows an icon per window and opens it next to the terminal', async () => {
+  const renderWindows = (): ReturnType<typeof render> =>
     render(
       <TerminalNodeDeskWindows
         nodeId="term-1"
@@ -120,24 +122,50 @@ describe('TerminalNodeDeskWindows', () => {
         hideLabel={title => `Hide ${title}`}
       />,
     )
+
+  const createCall = {
+    kind: 'command',
+    id: 'node.create',
+    payload: {
+      kind: 'website',
+      title: 'Debian',
+      data: { url: deskWindowNodeUrl(7, 'term-1') },
+      near: { nodeId: 'term-1', target: 'reference-container' },
+    },
+  }
+
+  it('opens a new window next to the terminal at once and shows its icon', async () => {
+    renderWindows()
     const button = await screen.findByTestId('terminal-node-desk-window')
-    expect(button).toHaveAttribute('data-shown', 'false')
     expect(button.querySelector('img')?.getAttribute('src')).toContain(
       '/_gate/xpra/windows/icon?wid=7',
     )
+    await waitFor(() => expect(invoke).toHaveBeenCalledTimes(1))
+    expect(invoke.mock.calls[0]?.[0]).toMatchObject(createCall)
+  })
 
+  it('does not open a window again that this terminal has seen', async () => {
+    window.sessionStorage.setItem('session-desk.desk-windows.seen.term-1', '[7]')
+    renderWindows()
+    const button = await screen.findByTestId('terminal-node-desk-window')
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(invoke).not.toHaveBeenCalled()
+    expect(button).toHaveAttribute('data-shown', 'false')
     fireEvent.click(button)
     await waitFor(() => expect(invoke).toHaveBeenCalledTimes(1))
-    expect(invoke.mock.calls[0]?.[0]).toMatchObject({
-      kind: 'command',
-      id: 'node.create',
-      payload: {
-        kind: 'website',
-        title: 'Debian',
-        data: { url: deskWindowNodeUrl(7, 'term-1') },
-        near: { nodeId: 'term-1', target: 'reference-container' },
-      },
-    })
+    expect(invoke.mock.calls[0]?.[0]).toMatchObject(createCall)
+  })
+
+  it('keeps background windows and dialogs to their icons', () => {
+    const win = { title: 'x', program: 'chromium', kind: 'browser' as const }
+    const windows = [
+      { ...win, wid: 1 },
+      { ...win, wid: 2, background: true },
+      { ...win, wid: 3, transient: 1 },
+      { ...win, wid: 4 },
+      { ...win, wid: 5 },
+    ]
+    expect(selectWindowsToOpen(windows, new Set([4]), new Set([5])).map(w => w.wid)).toEqual([1])
   })
 
   it('marks a shown window and takes its node away on a second click', async () => {

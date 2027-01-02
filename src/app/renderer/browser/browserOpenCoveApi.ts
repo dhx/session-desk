@@ -10,7 +10,6 @@ import { BrowserPtyClient } from './BrowserPtyClient'
 import { invokeBrowserControlSurface } from './browserControlSurface'
 import type { ControlSurfaceInvokeRequest } from '@shared/contracts/controlSurface'
 import {
-  createUnsupportedUpdateState,
   resolveBrowserPlatform,
   unsupportedCliStatus,
   unsupportedPathOpeners,
@@ -22,6 +21,9 @@ import { createBrowserPersistenceApi } from './browserOpenCoveApi.persistence'
 import { createBrowserAgentApi } from './browserOpenCoveApi.agent'
 import { createBrowserVoiceApi } from './browserOpenCoveApi.voice'
 import { createBrowserSystemApi } from './browserOpenCoveApi.system'
+import { createBrowserUpdateApi } from './browserOpenCoveApi.update'
+import { openBrowserSyncEvents } from './browserSyncEvents'
+import { probeBrowserWorker } from './browserWorkerProbe'
 import {
   WORKSPACE_SELECT_DIRECTORY_REQUEST_EVENT,
   WORKSPACE_SELECT_DIRECTORY_RESPONSE_EVENT,
@@ -29,7 +31,7 @@ import {
 } from '../workspaceDirectoryPickerEvents'
 
 const ptyClient = new BrowserPtyClient()
-const unsupportedUpdateState = createUnsupportedUpdateState()
+const browserUpdates = createBrowserUpdateApi({ probeWorker: probeBrowserWorker })
 
 function randomRequestId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -279,24 +281,12 @@ export function installBrowserOpenCoveApi(): void {
         if (token) {
           url.searchParams.set('token', token)
         }
-        const source = new EventSource(url.toString(), { withCredentials: true })
-
-        const handler = (event: MessageEvent<string>) => {
-          try {
-            listener(JSON.parse(event.data) as Parameters<typeof listener>[0])
-          } catch {
-            // ignore invalid payloads
-          }
-        }
-
-        const onOpen = () => listener({ type: 'resync_required', revision: 0 })
-        source.addEventListener('open', onOpen)
-        source.addEventListener('opencove.sync', handler as EventListener)
-        return () => {
-          source.removeEventListener('open', onOpen)
-          source.removeEventListener('opencove.sync', handler as EventListener)
-          source.close()
-        }
+        return openBrowserSyncEvents({
+          url: url.toString(),
+          listener,
+          onConnected: () => void browserUpdates.checkWorkerBuild(),
+          probeWorker: probeBrowserWorker,
+        })
       },
     },
     workspace: {
@@ -381,14 +371,7 @@ export function installBrowserOpenCoveApi(): void {
           }),
       },
     },
-    update: {
-      getState: async () => unsupportedUpdateState,
-      configure: async () => unsupportedUpdateState,
-      checkForUpdates: async () => unsupportedUpdateState,
-      downloadUpdate: async () => unsupportedUpdateState,
-      installUpdate: async () => undefined,
-      onState: () => () => undefined,
-    },
+    update: browserUpdates.api,
     releaseNotes: {
       getCurrent: async () => unsupportedReleaseNotes(),
     },

@@ -202,6 +202,10 @@ export type TerminalDeskWindow = {
   program: string
   kind: 'browser' | 'app'
   url?: string
+  /** The agent was started with SESSION_DESK_WINDOWS=background: only the icon, the window does not open. */
+  background?: boolean
+  /** A dialog or menu of another window (its X window id): only the icon. */
+  transient?: number
 }
 
 /** The windows the programs of a terminal node opened on the desk's screen (an agent's pages, its apps). */

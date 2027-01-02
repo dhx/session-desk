@@ -311,147 +311,151 @@ export function WebsiteNode({
           }}
         />
 
-        <WebsiteNodeBrowserTools
-          nodeId={nodeId}
-          url={url}
-          currentUrl={currentUrl}
-          title={displayTitle}
-          faviconUrl={runtime?.faviconUrl ?? null}
-          sessionMode={sessionMode}
-          profileId={profileId}
-          browserMode={effectiveBrowserMode}
-          nativeApiAvailable={nativeApiAvailable}
-          findResult={runtime?.findResult ?? null}
-          findRequestId={effectiveFindRequestId}
-          downloads={runtime?.downloads ?? []}
-          permissionPrompts={runtime?.permissionPrompts ?? []}
-          onNavigate={navigateTo}
-          onInteractionStart={() => {
-            onInteractionStart?.({ normalizeViewport: false, selectNode: false })
-          }}
-          leading={
-            <>
-              <button
-                type="button"
-                className="website-node__tool-button"
-                onClick={event => {
-                  event.stopPropagation()
-                  void window.opencoveApi?.websiteWindow
-                    ?.goBack?.({ nodeId })
-                    .catch(() => undefined)
-                }}
-                disabled={!canGoBack}
-                aria-label={t('websiteNode.back')}
-                title={t('websiteNode.back')}
-              >
-                <ArrowLeftIcon />
-              </button>
-
-              <button
-                type="button"
-                className="website-node__tool-button"
-                onClick={event => {
-                  event.stopPropagation()
-                  void window.opencoveApi?.websiteWindow
-                    ?.goForward?.({ nodeId })
-                    .catch(() => undefined)
-                }}
-                disabled={!canGoForward}
-                aria-label={t('websiteNode.forward')}
-                title={t('websiteNode.forward')}
-              >
-                <ArrowRightIcon />
-              </button>
-
-              <button
-                type="button"
-                className="website-node__tool-button"
-                onClick={event => {
-                  event.stopPropagation()
-                  const api = window.opencoveApi?.websiteWindow
-                  if (isLoading) {
-                    void api?.stop?.({ nodeId }).catch(() => undefined)
-                    return
-                  }
-
-                  void api?.reload?.({ nodeId }).catch(() => undefined)
-                }}
-                aria-label={isLoading ? t('websiteNode.stop') : t('websiteNode.reload')}
-                title={isLoading ? t('websiteNode.stop') : t('websiteNode.reload')}
-              >
-                {isLoading ? <StopIcon /> : <RefreshIcon />}
-              </button>
-              <form
-                className="website-node__address nodrag"
-                onSubmit={event => {
-                  event.preventDefault()
-                  event.stopPropagation()
-                  commitUrl()
-                }}
-              >
-                <NodeKindIcon kind="website" className="website-node__address-icon" />
-                <input
-                  className="website-node__address-input"
-                  value={draftUrl}
-                  onChange={event => {
-                    setDraftUrl(event.target.value)
+        {/* dhx: a desk window is a whole Chromium window with its own tabs, address bar and
+            navigation, so the node's tools would only duplicate them (and their buttons reach no browser here). */}
+        {deskWindowMode ? null : (
+          <WebsiteNodeBrowserTools
+            nodeId={nodeId}
+            url={url}
+            currentUrl={currentUrl}
+            title={displayTitle}
+            faviconUrl={runtime?.faviconUrl ?? null}
+            sessionMode={sessionMode}
+            profileId={profileId}
+            browserMode={effectiveBrowserMode}
+            nativeApiAvailable={nativeApiAvailable}
+            findResult={runtime?.findResult ?? null}
+            findRequestId={effectiveFindRequestId}
+            downloads={runtime?.downloads ?? []}
+            permissionPrompts={runtime?.permissionPrompts ?? []}
+            onNavigate={navigateTo}
+            onInteractionStart={() => {
+              onInteractionStart?.({ normalizeViewport: false, selectNode: false })
+            }}
+            leading={
+              <>
+                <button
+                  type="button"
+                  className="website-node__tool-button"
+                  onClick={event => {
+                    event.stopPropagation()
+                    void window.opencoveApi?.websiteWindow
+                      ?.goBack?.({ nodeId })
+                      .catch(() => undefined)
                   }}
-                  placeholder={t('websiteNode.urlPlaceholder')}
-                  aria-label={t('websiteNode.urlPlaceholder')}
-                  onFocus={() => {
-                    onInteractionStart?.({ normalizeViewport: false, selectNode: false })
-                  }}
-                />
-                {isLoading ? <PixelSpinner className="website-node__spinner" /> : null}
-              </form>
-            </>
-          }
-          trailing={
-            <>
-              <select
-                className="website-node__session nodrag"
-                value={sessionMode}
-                aria-label={t('websiteNode.sessionMode')}
-                title={t('websiteNode.sessionMode')}
-                onChange={event => {
-                  const nextMode = event.target.value as WebsiteWindowSessionMode
-                  handleSessionChange(nextMode, nextMode === 'profile' ? profileId : null)
-                }}
-              >
-                <option value="shared">{t('websiteNode.sessionShared')}</option>
-                <option value="incognito">{t('websiteNode.sessionIncognito')}</option>
-                <option value="profile">{t('websiteNode.sessionProfile')}</option>
-              </select>
+                  disabled={!canGoBack}
+                  aria-label={t('websiteNode.back')}
+                  title={t('websiteNode.back')}
+                >
+                  <ArrowLeftIcon />
+                </button>
 
-              {sessionMode === 'profile' ? (
-                <input
-                  className="website-node__profile nodrag"
-                  value={draftProfileId}
-                  placeholder={t('websiteNode.profilePlaceholder')}
-                  aria-label={t('websiteNode.profilePlaceholder')}
-                  onChange={event => {
-                    setDraftProfileId(event.target.value)
+                <button
+                  type="button"
+                  className="website-node__tool-button"
+                  onClick={event => {
+                    event.stopPropagation()
+                    void window.opencoveApi?.websiteWindow
+                      ?.goForward?.({ nodeId })
+                      .catch(() => undefined)
                   }}
-                  onKeyDown={event => {
-                    if (event.key !== 'Enter') {
+                  disabled={!canGoForward}
+                  aria-label={t('websiteNode.forward')}
+                  title={t('websiteNode.forward')}
+                >
+                  <ArrowRightIcon />
+                </button>
+
+                <button
+                  type="button"
+                  className="website-node__tool-button"
+                  onClick={event => {
+                    event.stopPropagation()
+                    const api = window.opencoveApi?.websiteWindow
+                    if (isLoading) {
+                      void api?.stop?.({ nodeId }).catch(() => undefined)
                       return
                     }
 
+                    void api?.reload?.({ nodeId }).catch(() => undefined)
+                  }}
+                  aria-label={isLoading ? t('websiteNode.stop') : t('websiteNode.reload')}
+                  title={isLoading ? t('websiteNode.stop') : t('websiteNode.reload')}
+                >
+                  {isLoading ? <StopIcon /> : <RefreshIcon />}
+                </button>
+                <form
+                  className="website-node__address nodrag"
+                  onSubmit={event => {
                     event.preventDefault()
                     event.stopPropagation()
-                    commitProfileId()
+                    commitUrl()
                   }}
-                  onBlur={() => {
-                    commitProfileId()
+                >
+                  <NodeKindIcon kind="website" className="website-node__address-icon" />
+                  <input
+                    className="website-node__address-input"
+                    value={draftUrl}
+                    onChange={event => {
+                      setDraftUrl(event.target.value)
+                    }}
+                    placeholder={t('websiteNode.urlPlaceholder')}
+                    aria-label={t('websiteNode.urlPlaceholder')}
+                    onFocus={() => {
+                      onInteractionStart?.({ normalizeViewport: false, selectNode: false })
+                    }}
+                  />
+                  {isLoading ? <PixelSpinner className="website-node__spinner" /> : null}
+                </form>
+              </>
+            }
+            trailing={
+              <>
+                <select
+                  className="website-node__session nodrag"
+                  value={sessionMode}
+                  aria-label={t('websiteNode.sessionMode')}
+                  title={t('websiteNode.sessionMode')}
+                  onChange={event => {
+                    const nextMode = event.target.value as WebsiteWindowSessionMode
+                    handleSessionChange(nextMode, nextMode === 'profile' ? profileId : null)
                   }}
-                  onFocus={() => {
-                    onInteractionStart?.({ normalizeViewport: false, selectNode: false })
-                  }}
-                />
-              ) : null}
-            </>
-          }
-        />
+                >
+                  <option value="shared">{t('websiteNode.sessionShared')}</option>
+                  <option value="incognito">{t('websiteNode.sessionIncognito')}</option>
+                  <option value="profile">{t('websiteNode.sessionProfile')}</option>
+                </select>
+
+                {sessionMode === 'profile' ? (
+                  <input
+                    className="website-node__profile nodrag"
+                    value={draftProfileId}
+                    placeholder={t('websiteNode.profilePlaceholder')}
+                    aria-label={t('websiteNode.profilePlaceholder')}
+                    onChange={event => {
+                      setDraftProfileId(event.target.value)
+                    }}
+                    onKeyDown={event => {
+                      if (event.key !== 'Enter') {
+                        return
+                      }
+
+                      event.preventDefault()
+                      event.stopPropagation()
+                      commitProfileId()
+                    }}
+                    onBlur={() => {
+                      commitProfileId()
+                    }}
+                    onFocus={() => {
+                      onInteractionStart?.({ normalizeViewport: false, selectNode: false })
+                    }}
+                  />
+                ) : null}
+              </>
+            }
+          />
+        )}
 
         <WebsiteNodeBody
           nodeId={nodeId}

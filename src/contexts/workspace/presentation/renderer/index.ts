@@ -30,3 +30,4 @@ export { approveWorkspaceRoot, killPreparedSession } from './utils/terminalPrepa
 export { applyWebsiteLiveViewIntent } from './websiteWindowApi'
 export { claimAgentReloadRequest } from './utils/agentReloadClaimApi'
 export { resolveAgentTitlePresentation } from './utils/agentTitle'
+export { isBrowserRuntime } from './utils/fileDropApi'

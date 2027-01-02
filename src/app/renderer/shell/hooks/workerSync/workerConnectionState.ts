@@ -1,12 +1,22 @@
 import { currentManagedClaudeCompatibilityNotice } from '@contexts/workspace/presentation/renderer/utils/managedClaudeCompatibilityNotice'
+import { translate } from '@app/renderer/i18n'
 import { toErrorMessage } from '../../utils/format'
 import { useAppStore } from '../../store/useAppStore'
+import type { AppErrorDescriptor } from '@shared/contracts/dto'
 import { toAppErrorDescriptor } from '@shared/errors/appError'
 import {
   persistenceScope,
   setPublicationConnectionError,
 } from '@contexts/workspace/presentation/renderer/utils/persistence/publicationState'
-import { resetTerminalScrollbackCapability } from '@contexts/workspace/presentation/renderer'
+import {
+  isBrowserRuntime,
+  resetTerminalScrollbackCapability,
+} from '@contexts/workspace/presentation/renderer'
+
+/** A Web tab whose login ended: only a new login shows and saves changes again. */
+export function isWebSignedOut(error: AppErrorDescriptor | null): boolean {
+  return error?.code === 'control_surface.unauthorized' && isBrowserRuntime()
+}
 
 /** Publication owns the block; application state exposes the typed reason to the UI. */
 export function reportWorkerConnectionFailure(error: unknown): void {
@@ -17,7 +27,13 @@ export function reportWorkerConnectionFailure(error: unknown): void {
   setPublicationConnectionError(descriptor)
   useAppStore.setState({
     workerConnectionError: descriptor,
-    persistNotice: { tone: 'error', kind: 'connection', message: toErrorMessage(descriptor) },
+    persistNotice: {
+      tone: 'error',
+      kind: 'connection',
+      message: isWebSignedOut(descriptor)
+        ? translate('appHeader.signInAgainTitle')
+        : toErrorMessage(descriptor),
+    },
   })
 }
 export function clearWorkerConnectionFailure(): void {
