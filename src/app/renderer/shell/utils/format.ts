@@ -1,3 +1,4 @@
+import { brandErrorText } from '@shared/brand/brand'
 import { taskMutationAccessErrorPresentation } from '@shared/errors/taskMutationAccessError'
 import { taskClaimErrorPresentation } from '@shared/errors/taskClaimError'
 import type { AgentProvider } from '@contexts/settings/domain/agentSettings'
@@ -131,7 +132,7 @@ export function toErrorMessage(error: unknown): string {
     if (error.code === 'terminal.runtime_not_ready') {
       return translate('common.terminalRuntimeNotReady')
     }
-    return formatAppErrorMessage(error)
+    return brandErrorText(formatAppErrorMessage(error))
   }
 
   if (isAppErrorDescriptor(error)) {
@@ -144,11 +145,11 @@ export function toErrorMessage(error: unknown): string {
     if (error.code === 'terminal.runtime_not_ready') {
       return translate('common.terminalRuntimeNotReady')
     }
-    return formatAppErrorMessage(error)
+    return brandErrorText(formatAppErrorMessage(error))
   }
 
   if (error instanceof Error && error.message) {
-    return error.message
+    return brandErrorText(error.message)
   }
 
   if (typeof error === 'string' && error.length > 0) {

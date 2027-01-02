@@ -79,7 +79,7 @@ It prints the Web UI address. Keep a password set whenever the Web UI is reachab
 refuses to listen on all interfaces without one. Tokens and passwords come from the environment, not from the
 command line.
 
-[opencove-image](https://github.com/dhx/opencove-image) runs it in a container with a passkey login in front.
+[session-desk-image](https://github.com/dhx/session-desk-image) runs it in a container with a passkey login in front.
 
 ### Use the canvas from the CLI
 

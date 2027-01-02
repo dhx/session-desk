@@ -511,7 +511,7 @@ describe('the app shell renders only for what it shows', () => {
   it('shows what the shell shows of the documents: title, viewport Space, canvas target', async () => {
     useViewportSpaceStore.setState({ spaceIdByWorkspace: { a: 'a-space', b: 'b-space' } })
     const view = await mount()
-    expect(document.title).toBe('Project a — OpenCove')
+    expect(document.title).toBe('Project a — Session Desk')
     expect(screen.getByTestId('app-header-active-space')).toHaveTextContent('Space a')
     expect(canvas.lastProps).toMatchObject({
       workspaceId: 'a',
@@ -523,7 +523,7 @@ describe('the app shell renders only for what it shows', () => {
     act(() => {
       useAppStore.getState().setWorkspaceName('a', 'Renamed')
     })
-    expect(document.title).toBe('Renamed — OpenCove')
+    expect(document.title).toBe('Renamed — Session Desk')
 
     act(() => {
       useAppStore.getState().setWorkspaceWorktreesRoot('a', '/tmp/a/worktrees')
@@ -554,7 +554,7 @@ describe('the app shell renders only for what it shows', () => {
     act(() => {
       useAppStore.getState().setActiveWorkspaceId('b')
     })
-    expect(document.title).toBe('Project b — OpenCove')
+    expect(document.title).toBe('Project b — Session Desk')
     expect(screen.getByTestId('app-header-active-space')).toHaveTextContent('Space b')
     expect(canvas.lastProps).toMatchObject({ workspaceId: 'b', workspacePath: '/tmp/b' })
 
@@ -576,7 +576,7 @@ describe('the app shell renders only for what it shows', () => {
     act(() => {
       useAppStore.getState().setWorkspaceName('b', 'After unmount')
     })
-    expect(document.title).toBe('Project b — OpenCove')
+    expect(document.title).toBe('Project b — Session Desk')
   })
 
   it.each(VISIBLE_WRITES)('%s renders what shows it', async (_name, write, shown) => {
