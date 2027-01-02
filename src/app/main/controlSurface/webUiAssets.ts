@@ -150,7 +150,7 @@ export function tryResolveWebUiResponse(
       return {
         statusCode: 503,
         contentType: 'text/plain; charset=utf-8',
-        body: 'OpenCove Web bundle not found. Build the renderer bundle first.',
+        body: `${PRODUCT_NAME} Web bundle not found. Build the renderer bundle first.`,
       }
     }
     return null

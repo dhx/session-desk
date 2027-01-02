@@ -1,3 +1,4 @@
+import { brandErrorText } from '@shared/brand/brand'
 import type { Node, ReactFlowInstance } from '@xyflow/react'
 import { translate, type TranslateFn } from '@app/renderer/i18n'
 import { AGENT_PROVIDER_LABEL, type AgentProvider } from '@contexts/settings/domain/agentSettings'
@@ -416,7 +417,7 @@ export function toErrorMessage(error: unknown): string {
       return translate('common.terminalRuntimeNotReady')
     }
 
-    return formatAppErrorMessage(error)
+    return brandErrorText(formatAppErrorMessage(error))
   }
 
   if (isAppErrorDescriptor(error)) {
@@ -424,11 +425,11 @@ export function toErrorMessage(error: unknown): string {
       return translate('common.terminalRuntimeNotReady')
     }
 
-    return formatAppErrorMessage(error)
+    return brandErrorText(formatAppErrorMessage(error))
   }
 
   if (error instanceof Error && error.message) {
-    return error.message
+    return brandErrorText(error.message)
   }
 
   if (typeof error === 'string' && error.length > 0) {

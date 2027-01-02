@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import { reviveRendererAppError } from '@shared/errors/rendererAppError'
+import { brandErrorText } from '@shared/brand/brand'
 import { pluginErrorMessage } from '@contexts/plugins/presentation/renderer/pluginErrorMessage'
 
 /** Fake credential URLs are assembled at runtime so secret scanners do not flag test fixtures. */
@@ -12,7 +13,8 @@ it.each([
   'Preview cannot access filesystem operations.',
 ])('preserves plugin author diagnostics through revival: %s', debugMessage => {
   const error = reviveRendererAppError({ code: 'plugin.operation_failed', debugMessage })
-  expect(pluginErrorMessage(error)).toBe(debugMessage)
+  // Session Desk: shown with this fork's name; the error itself keeps the worker's text.
+  expect(pluginErrorMessage(error)).toBe(brandErrorText(debugMessage))
   expect((error as { debugMessage?: string }).debugMessage).toBe(debugMessage)
 })
 it('bounds diagnostics and falls back to the catalog for absent or unrecognized errors', () => {

@@ -382,7 +382,7 @@ export function buildIssueReportMarkdown(input: BuildIssueReportDocumentInput): 
 }
 
 // Issue reports go to this fork's tracker, not upstream's.
-export const ISSUE_REPORT_NEW_ISSUE_URL = 'https://github.com/dhx/opencove/issues/new'
+export const ISSUE_REPORT_NEW_ISSUE_URL = 'https://github.com/dhx/session-desk/issues/new'
 
 export function buildGitHubIssueUrl(input: { title: string; body: string }): string {
   const params = new URLSearchParams()

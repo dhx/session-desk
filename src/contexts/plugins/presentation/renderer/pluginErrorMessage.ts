@@ -1,3 +1,4 @@
+import { brandErrorText } from '@shared/brand/brand'
 import {
   formatAppErrorMessage,
   isAppErrorDescriptor,
@@ -17,7 +18,7 @@ export function pluginErrorMessage(error: unknown): string {
     typeof descriptor.debugMessage === 'string' &&
     descriptor.debugMessage.trim()
   ) {
-    return descriptor.debugMessage.slice(0, 2000)
+    return brandErrorText(descriptor.debugMessage.slice(0, 2000))
   }
-  return formatAppErrorMessage(descriptor ?? { code: 'plugin.operation_failed' })
+  return brandErrorText(formatAppErrorMessage(descriptor ?? { code: 'plugin.operation_failed' }))
 }

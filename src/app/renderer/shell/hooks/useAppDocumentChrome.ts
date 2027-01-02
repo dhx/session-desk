@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { PRODUCT_NAME } from '@shared/brand/brand'
 import { selectActiveWorkspaceName } from '../store/appStoreSelectors'
 import { useAppStore } from '../store/useAppStore'
 
@@ -10,7 +11,7 @@ export function useAppDocumentChrome(): void {
   useEffect(() => {
     const apply = (): void => {
       const name = selectActiveWorkspaceName(useAppStore.getState())
-      document.title = name ? `${name} — OpenCove` : 'OpenCove'
+      document.title = name ? `${name} — ${PRODUCT_NAME}` : PRODUCT_NAME
     }
     apply()
     return useAppStore.subscribe(apply)

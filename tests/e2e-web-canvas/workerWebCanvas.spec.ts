@@ -51,7 +51,7 @@ test.describe('Worker web canvas', () => {
 
     await openAuthedCanvas(page)
 
-    await expect(page).toHaveTitle('full-web-demo — OpenCove')
+    await expect(page).toHaveTitle('full-web-demo — Session Desk')
     await expect(page.locator('.workspace-canvas')).toBeVisible()
     await expect(page.locator('[data-testid="note-node-textarea"]').first()).toHaveValue(
       'hello from full web canvas',
